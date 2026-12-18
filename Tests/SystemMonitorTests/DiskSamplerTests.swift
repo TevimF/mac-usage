@@ -33,6 +33,13 @@ final class DiskSamplerTests: XCTestCase {
         XCTAssertEqual(parsed?.usedGB ?? 0, 600 / 1e9, accuracy: 1e-12)
     }
 
+    func testOtherVolumesConsumeSpaceInSharedContainer() throws {
+        let buffer = attributeBuffer(total: 494_000_000_000, available: 19_000_000_000, used: 451_000_000_000)
+        let result = try XCTUnwrap(DiskSampler.parse(attributeBuffer: buffer))
+        XCTAssertEqual(result.usedGB, 475)
+        XCTAssertEqual(result.totalGB - result.usedGB, 19)
+    }
+
     func testShortReplyFallsBack() {
         XCTAssertNil(DiskSampler.parse(attributeBuffer: [UInt8](repeating: 0, count: 16)))
     }

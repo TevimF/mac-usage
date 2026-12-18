@@ -26,9 +26,9 @@ struct PanelView: View {
     /// both — nil when neither is active.
     private var alertLabel: String? {
         switch (isCritical, sample.isThermalThrottling) {
-        case (true, true): return L10n.t("Pressão alta e térmica", "High load & thermal")
-        case (true, false): return L10n.t("Pressão alta", "High pressure")
-        case (false, true): return L10n.t("Limitação térmica", "Thermal throttling")
+        case (true, true): return L10n.t("CPU e temperatura altas", "High CPU & heat")
+        case (true, false): return L10n.t("CPU alta", "High CPU")
+        case (false, true): return L10n.t("Temperatura alta", "High temperature")
         case (false, false): return nil
         }
     }
@@ -89,7 +89,7 @@ struct PanelView: View {
     private func sectionView(for section: PanelSection) -> some View {
         switch section {
         case .cpu:
-            CPUCardView(sample: sample, accent: accent, isCritical: isCritical, sampleInterval: settings.sampleInterval)
+            CPUCardView(sample: sample, accent: accent, isCritical: isCritical)
         case .grid:
             MetricsGridView(sample: sample, isCritical: isCritical)
         case .processes:
@@ -104,9 +104,9 @@ struct PanelView: View {
                             id: usage.id,
                             name: usage.name,
                             cpuPercent: usage.cpuPercent,
-                            cpuText: Formatting.oneDecimalString(usage.cpuPercent) + "%",
+                            cpuText: Formatting.processPercent(usage.cpuPercent),
                             ramPercent: ram,
-                            ramText: Formatting.oneDecimalString(ram) + "%"
+                            ramText: Formatting.processPercent(ram)
                         )
                     },
                     accent: accent,
@@ -116,7 +116,7 @@ struct PanelView: View {
         }
     }
 
-    /// A process's resident memory as a fraction of total system RAM — the
+    /// An app's physical footprint as a fraction of total system RAM — the
     /// same "% of the whole" shape as cpuPercent, so the two columns read
     /// side by side without one needing an absolute-size mental model the
     /// other doesn't.

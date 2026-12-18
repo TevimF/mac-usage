@@ -17,18 +17,18 @@ enum StatusItemTooltip {
         case .cpu:
             var lines = [
                 "CPU — \(Formatting.percent(sample.cpuPercent))%",
-                "\(L10n.t("usuário", "user")) \(Formatting.percent(sample.cpuUserPercent))% · \(L10n.t("sistema", "system")) \(Formatting.percent(sample.cpuSystemPercent))%",
+                "\(L10n.t("usuário", "user")) \(Formatting.percent(sample.cpuUserPercent))% · \(L10n.t("sistema", "system")) \(sample.displayedSystemPercent)%",
                 "\(sample.cpuModel) · \(sample.cpuCoreCount) \(L10n.t("núcleos", "cores"))"
             ]
             if let top = sample.processes.max(by: { $0.cpuPercent < $1.cpuPercent }) {
-                lines.append("\(L10n.t("maior consumo", "top consumer")): \(top.name) \(Formatting.oneDecimalString(top.cpuPercent))%")
+                lines.append("\(L10n.t("maior consumo", "top consumer")): \(top.name) \(Formatting.processPercent(top.cpuPercent))")
             }
             return lines
 
         case .ram:
             var lines = [
                 "\(L10n.t("Memória", "Memory")) — \(Formatting.gb(sample.memoryUsedGB)) / \(Formatting.gb(sample.memoryTotalGB)) GB (\(Formatting.percent(sample.memoryFraction * 100))%)",
-                "\(L10n.t("ativa", "active")) \(Formatting.gb(sample.memoryActiveGB)) · \(L10n.t("reservada", "wired")) \(Formatting.gb(sample.memoryWiredGB)) · \(L10n.t("comprimida", "compressed")) \(Formatting.gb(sample.memoryCompressedGB)) GB"
+                "\(L10n.t("apps", "apps")) \(Formatting.gb(sample.memoryAppGB)) · \(L10n.t("reservada", "wired")) \(Formatting.gb(sample.memoryWiredGB)) · \(L10n.t("comprimida", "compressed")) \(Formatting.gb(sample.memoryCompressedGB)) GB"
             ]
             if let top = sample.processes.max(by: { $0.memoryMB < $1.memoryMB }) {
                 lines.append("\(L10n.t("maior consumo", "top consumer")): \(top.name) \(Formatting.memory(mb: top.memoryMB))")
@@ -36,13 +36,7 @@ enum StatusItemTooltip {
             return lines
 
         case .swap:
-            guard sample.swapTotalGB > 0 else { return ["Swap — \(L10n.t("não usado", "not used"))"] }
-            return [
-                "Swap — \(Formatting.gb(sample.swapUsedGB)) / \(Formatting.gb(sample.swapTotalGB)) GB",
-                sample.swapUsedGB > 1
-                    ? L10n.t("paginando para o disco", "paging to disk")
-                    : L10n.t("sem pressão de memória relevante", "no relevant memory pressure")
-            ]
+            return ["Swap — " + sample.swapText]
 
         case .disk:
             return [
@@ -63,7 +57,7 @@ enum StatusItemTooltip {
             ]
 
         case .thermal:
-            var line = "\(L10n.t("Térmico", "Thermal")) — \(sample.thermalState.label)"
+            var line = "\(L10n.t("Temperatura", "Temperature")) — \(sample.thermalState.label)"
             if let celsius = sample.cpuTemperatureCelsius {
                 line += " · \(Formatting.celsius(celsius))"
             }
@@ -82,7 +76,7 @@ enum StatusItemTooltip {
             return lines
 
         case .gpu:
-            return []
+            return ["GPU — " + sample.gpuText]
         }
     }
 }

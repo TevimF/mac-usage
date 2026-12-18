@@ -16,13 +16,15 @@ struct MetricSample: Equatable {
     var cpuUserPercent: Double = 0
     var cpuSystemPercent: Double = 0
     var cpuHistory: [Double] = []
+    var cpuTimes: [TimeInterval] = []
+    var gpuPercent: Double?
     var cpuModel: String = ""
     var cpuCoreCount: Int = 0
 
     // Memory
     var memoryUsedGB: Double = 0
     var memoryTotalGB: Double = 0
-    var memoryActiveGB: Double = 0
+    var memoryAppGB: Double = 0
     var memoryWiredGB: Double = 0
     var memoryCompressedGB: Double = 0
     var swapUsedGB: Double = 0
@@ -62,6 +64,33 @@ struct MetricSample: Equatable {
     /// collapsing to nothing and pushing the panel's height around.
     var processesPending: Bool = false
 
+    var displayedSystemPercent: Int {
+        max(0, Int(cpuPercent.rounded()) - Int(cpuUserPercent.rounded()))
+    }
+
+    var gpuText: String { gpuPercent.map { Formatting.percent($0) + "%" } ?? "—" }
+
+    var swapText: String {
+        guard swapTotalGB > 0 else { return "0 GB" }
+        if swapUsedGB > 0 && swapUsedGB < 0.05 {
+            return String(max(1, Int((swapUsedGB * 1000).rounded()))) + " MB"
+        }
+        return Formatting.gb(swapUsedGB) + " / " + Formatting.gb(swapTotalGB) + " GB"
+    }
+
+    var historyPositions: [Double] {
+        guard let first = cpuTimes.first, let last = cpuTimes.last, last > first,
+              cpuTimes.count == cpuHistory.count else {
+            return cpuHistory.indices.map { Double($0) / Double(max(1, cpuHistory.count - 1)) }
+        }
+        return cpuTimes.map { ($0 - first) / (last - first) }
+    }
+
+    var historySeconds: Int {
+        guard let first = cpuTimes.first, let last = cpuTimes.last else { return 0 }
+        return Int((last - first).rounded())
+    }
+
     // Derived
     var isCritical: Bool = false
 
@@ -81,7 +110,7 @@ enum ThermalState: String, Equatable {
         case .nominal: return L10n.t("normal", "normal")
         case .fair: return L10n.t("elevado", "elevated")
         case .serious: return L10n.t("alto", "high")
-        case .critical: return "throttling"
+        case .critical: return L10n.t("crítico", "critical")
         }
     }
 }

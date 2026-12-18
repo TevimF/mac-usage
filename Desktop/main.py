@@ -123,13 +123,14 @@ class Chart(QWidget):
             y = int(level * self.height() / 100)
             painter.setPen(QColor("#2a3846"))
             painter.drawLine(0, y, self.width(), y)
+        end = self.history[-1][0] if self.history else 0
         points = QPolygonF(
             [
                 QPointF(
-                    self.width() * (1 - i / 59),
+                    self.width() * (1 - (end - timestamp) / 60),
                     2 + (self.height() - 4) * (1 - value / 100),
                 )
-                for i, value in enumerate(reversed(self.history))
+                for timestamp, value in self.history
             ]
         )
         painter.setPen(QPen(QColor(RED if self.critical else ACCENT), 2.5))
@@ -195,7 +196,7 @@ class Panel(QWidget):
                 tr_text("Leitura / escrita", "Read / write"),
                 tr_text("Rede ↓ / ↑", "Network ↓ / ↑"),
                 tr_text("Bateria", "Battery"),
-                tr_text("Temperatura CPU", "CPU temperature"),
+                tr_text("Temperatura", "Temperature"),
             ]
         ):
             label = QLabel(title)
@@ -464,6 +465,8 @@ class Panel(QWidget):
         self.timer.stop()
         self.thread.quit()
         self.thread.wait()
+        if self.reader.monitor:
+            self.reader.monitor.close()
         self.inhibitor.close()
 
     def reveal(self):
@@ -531,7 +534,8 @@ class Panel(QWidget):
             self.tray.setToolTip(tooltip)
         if not self.panel_visible():
             return
-        self.cpu.setText(f"CPU   {sample.cpu:.0f}%")
+        gpu = f"    GPU {sample.gpu:.0f}%" if sample.gpu is not None else ""
+        self.cpu.setText(f"CPU {sample.cpu:.0f}%{gpu}")
         self.cpu.setStyleSheet(f"color:{RED if sample.critical else ACCENT}")
         self.chart.history = sample.history
         self.chart.critical = sample.critical
@@ -570,7 +574,8 @@ class Panel(QWidget):
                 continue
             title, cpu, memory = top[i]
             name.setText(name.fontMetrics().elidedText(title, Qt.ElideRight, 215))
-            usage.setText(f"{cpu:.1f}%" if index == 1 else f"{memory / 2**20:.0f} MiB")
+            cpu_text = f"{cpu:.2f}%" if 0 < cpu < 1 else f"{cpu:.1f}%"
+            usage.setText(cpu_text if index == 1 else f"{memory / 2**20:.0f} MiB")
 
 
 if __name__ == "__main__":

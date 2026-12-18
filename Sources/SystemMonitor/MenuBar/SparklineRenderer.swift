@@ -7,12 +7,12 @@ import AppKit
 /// are already throttled to the user's sampling interval, so this never
 /// redraws faster than the underlying data actually changes.
 enum SparklineRenderer {
-    static func draw(history: [Double], in rect: CGRect, context: CGContext, strokeColor: NSColor, fillColor: NSColor) {
+    static func draw(history: [Double], positions: [Double], in rect: CGRect, context: CGContext, strokeColor: NSColor, fillColor: NSColor) {
         guard history.count >= 2 else { return }
 
         let maxValue = max(history.max() ?? 100, 20)
         let points: [CGPoint] = history.enumerated().map { index, value in
-            let x = rect.minX + CGFloat(index) / CGFloat(history.count - 1) * rect.width
+            let x = rect.minX + CGFloat(positions[index]) * rect.width
             let fraction = max(0, min(1, value / maxValue))
             let y = rect.minY + CGFloat(fraction) * rect.height
             return CGPoint(x: x, y: y)

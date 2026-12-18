@@ -37,12 +37,12 @@ struct MetricsGridView: View {
             )
             MetricTile(
                 title: "Swap",
-                value: swapValue,
-                valueColor: sample.swapUsedGB > 0.05 ? .primary : .secondary,
+                value: sample.swapText,
+                valueColor: sample.swapUsedGB > 0 ? .primary : .secondary,
                 detail: " "
             )
             MetricTile(
-                title: L10n.t("Térmico", "Thermal"),
+                title: L10n.t("Temperatura", "Temperature"),
                 value: thermalValue,
                 valueColor: thermalColor,
                 detail: thermalDetail,
@@ -52,7 +52,7 @@ struct MetricsGridView: View {
                 MetricTile(
                     title: L10n.t("Bateria", "Battery"),
                     value: "\(percent)%",
-                    valueColor: percent <= 20 && !sample.isCharging ? DesignColor.critical : .primary,
+                    valueColor: percent <= 20 && sample.onBattery ? DesignColor.critical : .primary,
                     detail: batteryDetail
                 )
             }
@@ -61,14 +61,14 @@ struct MetricsGridView: View {
 
     private var memoryIsHot: Bool { isCritical && sample.memoryFraction > 0.9 }
 
-    /// Active/wired/compressed segments over the total, same reading the
+    /// App/wired/compressed segments over the total, same reading the
     /// old memory section gave — kept because it says *what kind* of use,
     /// not just how much.
     private var memoryBar: some View {
         GeometryReader { geo in
             HStack(spacing: 0) {
                 Rectangle().fill(memoryIsHot ? DesignColor.critical : DesignColor.memory)
-                    .frame(width: geo.size.width * memoryFraction(sample.memoryActiveGB))
+                    .frame(width: geo.size.width * memoryFraction(sample.memoryAppGB))
                 Rectangle().fill(memoryIsHot ? DesignColor.critical.opacity(0.6) : DesignColor.memoryLight)
                     .frame(width: geo.size.width * memoryFraction(sample.memoryWiredGB))
                 Rectangle().fill(Color.primary.opacity(0.35))
@@ -88,11 +88,6 @@ struct MetricsGridView: View {
     private func memoryFraction(_ value: Double) -> CGFloat {
         guard sample.memoryTotalGB > 0 else { return 0 }
         return CGFloat(value / sample.memoryTotalGB)
-    }
-
-    private var swapValue: String {
-        guard sample.swapTotalGB > 0, sample.swapUsedGB > 0.05 else { return L10n.t("não usado", "not used") }
-        return "\(Formatting.gb(sample.swapUsedGB)) / \(Formatting.gb(sample.swapTotalGB)) GB"
     }
 
     /// macOS only reports time-remaining once it has calibrated, so this is
@@ -115,9 +110,6 @@ struct MetricsGridView: View {
     }
 
     private var thermalDetail: String {
-        if sample.isThermalThrottling {
-            return L10n.t("⚠️ desempenho reduzido", "⚠️ throttling active")
-        }
         guard sample.cpuTemperatureCelsius != nil else { return " " }
         return sample.thermalState.label.capitalized
     }

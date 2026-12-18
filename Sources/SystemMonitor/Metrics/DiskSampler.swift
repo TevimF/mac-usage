@@ -1,17 +1,7 @@
 import Foundation
 import Darwin
 
-/// Disk usage via getattrlist's ATTR_VOL_SPACEUSED on the Data volume.
-///
-/// "/" on current macOS is the read-only sealed system snapshot, not where
-/// your files live — statfs("/") reports a container-wide total (right) but
-/// its own tiny system-volume usage (~13 GB on a fresh install), and doing
-/// total-minus-available instead double-counts every other APFS volume
-/// sharing the same container (System, Preboot, Recovery, VM), overstating
-/// "used" by tens of GB. `/System/Volumes/Data` is the volume Finder and
-/// `diskutil apfs list` actually mean by "used" — ATTR_VOL_SPACEUSED there
-/// matches `diskutil`'s "Capacity Consumed" for the Data volume exactly
-/// (verified against this machine's own `diskutil apfs list` output).
+/// APFS volumes share free space. Use the same pool for both sides of the meter.
 final class DiskSampler {
     struct Result {
         var usedGB: Double
@@ -42,31 +32,23 @@ final class DiskSampler {
 
     static let bufferSize = 32
 
-    /// Reads the two values out of the kernel's reply.
-    ///
-    /// Split out from the syscall so the offsets can be checked against a
-    /// buffer we built ourselves: getting them wrong doesn't crash, it just
-    /// reports a different volume's number — or a plausible-looking total
-    /// that happens to be someone else's. Returns nil for a reply too short
-    /// to hold the fields, or for a nonsense total, so the caller can fall
-    /// back to statfs instead of showing zeros.
     static func parse(attributeBuffer buffer: [UInt8]) -> Result? {
         // 4-byte length, then ATTR_VOL_SIZE, ATTR_VOL_SPACEAVAIL and
         // ATTR_VOL_SPACEUSED as 8-byte off_t values, in the order the
         // attrlist requested them.
         let totalOffset = 4
+        let availableOffset = 12
         let usedOffset = 20
         guard buffer.count >= usedOffset + 8 else { return nil }
 
         let total = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: totalOffset, as: Int64.self) }
+        let available = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: availableOffset, as: Int64.self) }
         let used = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: usedOffset, as: Int64.self) }
-        guard total > 0, used >= 0, used <= total else { return nil }
+        guard total > 0, used >= 0, used <= total, available >= 0, available <= total else { return nil }
 
-        return Result(usedGB: Double(used) / 1e9, totalGB: Double(total) / 1e9)
+        return Result(usedGB: Double(total - available) / 1e9, totalGB: Double(total) / 1e9)
     }
 
-    /// statfs total-minus-available on "/" — overstates usage (see above)
-    /// but is still a reasonable fallback if getattrlist ever fails.
     private func fallback() -> Result {
         var stat = statfs()
         guard statfs("/", &stat) == 0 else {

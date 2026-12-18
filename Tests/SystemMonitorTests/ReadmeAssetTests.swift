@@ -35,13 +35,15 @@ final class ReadmeAssetTests: XCTestCase {
         sample.cpuUserPercent = 31
         sample.cpuSystemPercent = 11
         sample.cpuHistory = [18, 24, 21, 33, 47, 39, 28, 35, 52, 61, 48, 37, 30, 42]
+        sample.cpuTimes = sample.cpuHistory.indices.map { Double($0) * 2 }
+        sample.gpuPercent = 18
         sample.cpuModel = "Apple M-series"
         sample.cpuCoreCount = 10
         sample.memoryUsedGB = 11.4
         sample.memoryTotalGB = 16
         // The panel's memory bar is segmented, so these have to add up to
         // memoryUsedGB or the bar draws short.
-        sample.memoryActiveGB = 6.9
+        sample.memoryAppGB = 6.9
         sample.memoryWiredGB = 3.2
         sample.memoryCompressedGB = 1.3
         sample.swapUsedGB = 1.2
@@ -236,9 +238,9 @@ extension ReadmeAssetTests {
 
         var sample = busySample()
         sample.processes = [
-            ProcessUsage(id: 1, name: "Xcode", cpuPercent: 62.4, memoryMB: 3180),
-            ProcessUsage(id: 2, name: "Blender", cpuPercent: 28.1, memoryMB: 2440),
-            ProcessUsage(id: 3, name: "Safari", cpuPercent: 9.7, memoryMB: 1290),
+            ProcessUsage(id: 1, name: "Xcode", cpuPercent: 16.4, memoryMB: 3180),
+            ProcessUsage(id: 2, name: "Blender", cpuPercent: 8.1, memoryMB: 2440),
+            ProcessUsage(id: 3, name: "Safari", cpuPercent: 4.7, memoryMB: 1290),
             ProcessUsage(id: 4, name: "Music", cpuPercent: 3.2, memoryMB: 410)
         ]
 

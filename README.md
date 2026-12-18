@@ -1,6 +1,6 @@
 # System Monitor
 
-Monitor de CPU, RAM, swap, disco, rede, bateria e processos para macOS, Windows e Linux. A versão nativa do Mac mantém o nome **Mac usage**.
+Monitor de CPU, GPU, RAM, swap, disco, rede, bateria e processos para macOS, Windows e Linux. A versão nativa do Mac mantém o nome **Mac usage**.
 
 ## Manter o computador ativo
 
@@ -22,6 +22,8 @@ No Mac, clique no ícone de controles ao lado do interruptor para ajustar a tela
 ## Windows e Linux · em desenvolvimento
 
 A versão em [Desktop](Desktop) usa Qt, psutil e wakepy. O painel abre ao iniciar. O ícone na bandeja mostra o percentual de CPU e fica vermelho acima de 90% por 10 segundos. Clique para abrir ou ocultar o painel. Sem bandeja, fechar a janela encerra o app.
+
+O uso da GPU aparece quando o Windows fornece contadores de GPU ou o Linux expõe a utilização pelo driver (DRM ou NVIDIA). No Windows, a porcentagem corresponde ao mecanismo mais ocupado.
 
 O painel salva o intervalo de atualização e a ordenação por CPU ou RAM. Com a janela oculta, atualiza a cada 5 segundos e suspende a coleta de processos. O idioma segue o sistema (português ou inglês).
 
@@ -105,9 +107,10 @@ O clique simples na xícara usa a duração definida em **Ajustes → Geral** (i
   </picture>
 </p>
 
-- **CPU e processos** — veja o histórico de uso e os maiores consumidores. Leituras de pelo menos 90% de CPU por 10 segundos ou mais ativam o alerta de sobrecarga.
-- **Memória e swap** — acompanhe a RAM em uso e o espaço de swap alocado pelo sistema. O tamanho do swap pode variar.
-- **Disco e rede** — confira o espaço livre, as taxas de leitura e gravação e o tráfego de entrada e saída.
+- **CPU e aplicativos** — a CPU total e cada aplicativo usam a mesma escala. Em um Mac de dez núcleos, ocupar um núcleo inteiro representa 10%. Os processos do mesmo pacote são somados antes da ordenação. Leituras de pelo menos 90% de CPU por 10 segundos ou mais ativam o alerta de sobrecarga.
+- **GPU** — o painel usa a leitura do acelerador quando o driver do Mac a fornece. Nos Ajustes, você também pode colocar a GPU na barra.
+- **Memória e swap** — a estimativa soma a memória dos apps, a reservada pelo sistema e a comprimida. O swap mostra o uso e o espaço alocado. O tamanho do swap pode variar.
+- **Disco e rede** — o espaço livre considera o contêiner APFS compartilhado. A rede conta o tráfego nas interfaces físicas, sem somar novamente o túnel de VPN.
 - **Temperatura e bateria** — o estado térmico indica a pressão térmica informada pelo macOS. Em Macs com sensores HID compatíveis, o painel também mostra a temperatura mais alta da CPU. Em Macs com bateria, confira a carga e a autonomia estimada.
 
 ### Consumo em segundo plano

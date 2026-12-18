@@ -20,6 +20,16 @@ enum Formatting {
         return formatter.string(from: NSNumber(value: value)) ?? String(format: "%.1f", value)
     }
 
+    static func processPercent(_ value: Double) -> String {
+        if value >= 99.95 { return "100%" }
+        if value > 0 && value < 0.01 { return "<0" + (AppSettings.shared.language == .english ? "." : ",") + "01%" }
+        if value >= 0.01 && value < 1 {
+            let number = String(format: "%.2f", value)
+            return (AppSettings.shared.language == .english ? number : number.replacingOccurrences(of: ".", with: ",")) + "%"
+        }
+        return oneDecimalString(value) + "%"
+    }
+
     static func percent(_ value: Double) -> String {
         "\(Int(value.rounded()))"
     }

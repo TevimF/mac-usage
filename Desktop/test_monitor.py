@@ -8,8 +8,11 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from unittest.mock import MagicMock
+
+from gpu import busiest_engine
 from main import Panel, QApplication
-from metrics import Monitor, rates
+from metrics import Monitor, network_delta, rates
 from PySide6.QtCore import QEventLoop, QSettings, QTimer
 from session import battery_blocks, deadline
 
@@ -31,6 +34,49 @@ class MetricsTests(unittest.TestCase):
         self.assertFalse(battery_blocks(0, battery))
         self.assertTrue(battery_blocks(1, battery))
 
+    def test_group_uses_machine_cpu(self):
+        monitor = Monitor()
+        monitor.cores = 10
+        browser = MagicMock()
+        browser.exe.return_value = "/app/browser"
+        browser.name.return_value = "Browser"
+        browser.memory_info.return_value = SimpleNamespace(rss=50)
+        browser.cpu_percent.return_value = 100
+        with patch("metrics.ps.process_iter", return_value=[browser, browser]):
+            self.assertEqual(monitor.processes(), [("Browser", 20, 100)])
+
+    def test_network_changes(self):
+        self.assertEqual(
+            network_delta({"en0": (3, 5)}, {"en0": (1, 9), "new": (100, 100)}, 2),
+            (0, 2),
+        )
+        self.assertIsNone(network_delta({}, {"en0": (1, 9)}, 1))
+
+    def test_gpu_is_not_sum_of_independent_engines(self):
+        self.assertIsNone(busiest_engine([]))
+        self.assertEqual(
+            busiest_engine(
+                [
+                    ("pid_1_luid_0_eng_1", 25),
+                    ("pid_2_luid_0_eng_1", 30),
+                    ("pid_1_luid_0_eng_2", 10),
+                ]
+            ),
+            55,
+        )
+
+    def test_background_skips_panel_counters(self):
+        monitor = Monitor()
+        with (
+            patch("metrics.create_gpu") as gpu,
+            patch("metrics.temperature") as temp,
+            patch("metrics.ps.disk_io_counters") as io,
+        ):
+            monitor.read(False)
+            gpu.assert_not_called()
+            temp.assert_not_called()
+            io.assert_not_called()
+
     def test_rates(self):
         self.assertIsNone(rates(None, (1, 2), 1))
         self.assertIsNone(rates((1, 2), None, 1))
@@ -41,7 +87,7 @@ class MetricsTests(unittest.TestCase):
         monitor = Monitor()
         with (
             patch("metrics.time") as clock,
-            patch("metrics.ps.cpu_percent", side_effect=[91, 95, 99, 90]),
+            patch("metrics.ps.cpu_percent", side_effect=[90, 95, 99, 89]),
             patch.object(monitor, "processes") as processes,
         ):
             clock.monotonic.side_effect = [100, 109, 110, 111]

@@ -2,6 +2,18 @@ import XCTest
 @testable import SystemMonitor
 
 final class ProcessSamplerTests: XCTestCase {
+    func testCoreAndMachineHaveDifferentDenominators() {
+        XCTAssertEqual(ProcessSampler.percent(seconds: 2, elapsed: 2, cores: 10), 10)
+        XCTAssertEqual(ProcessSampler.percent(seconds: 20, elapsed: 2, cores: 10), 100)
+    }
+
+    func testNestedHelpersShareTheOuterBundle() {
+        let browser = ProcessSampler.identity(path: "/Applications/Browser.app/Contents/MacOS/Browser", fallback: "Browser")
+        let helper = ProcessSampler.identity(path: "/Applications/Browser.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper", fallback: "Helper")
+        XCTAssertEqual(browser.key, helper.key)
+        XCTAssertEqual(helper.name, "Browser")
+    }
+
     func testColdSamplerHasNoCPUReadingsYet() {
         // Why seed() exists: CPU% is a delta, so the very first walk has
         // nothing to compare against and ranks nobody. Resident memory is
@@ -20,7 +32,7 @@ final class ProcessSamplerTests: XCTestCase {
         // the assertion below still holds, so this stays honest either way.
         for usage in result.byCPU {
             XCTAssertGreaterThan(usage.cpuPercent, 0)
-            XCTAssertLessThan(usage.cpuPercent, 100 * Double(ProcessInfo.processInfo.activeProcessorCount) + 1)
+            XCTAssertLessThan(usage.cpuPercent, 100.01)
         }
     }
 

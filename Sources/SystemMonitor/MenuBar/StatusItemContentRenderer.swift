@@ -79,6 +79,7 @@ enum StatusItemContentRenderer {
 
         if available.count == 1, !first.isDualValue, style != .numeric, first == .cpu, sample.cpuHistory.count >= 2 {
             parts.append(colorKey(accent))
+            parts.append(sample.historyPositions.map { String(Int(($0 * 100).rounded())) }.joined(separator: ","))
             parts.append(sample.cpuHistory.map { String(format: "%.1f", $0) }.joined(separator: ","))
         }
 
@@ -143,7 +144,7 @@ enum StatusItemContentRenderer {
             }
             if showSparkline, let ctx = NSGraphicsContext.current?.cgContext {
                 let sparkRect = CGRect(x: x, y: (rect.height - sparklineSize.height) / 2, width: sparklineSize.width, height: sparklineSize.height)
-                SparklineRenderer.draw(history: sample.cpuHistory, in: sparkRect, context: ctx, strokeColor: accent, fillColor: accent)
+                SparklineRenderer.draw(history: sample.cpuHistory, positions: sample.historyPositions, in: sparkRect, context: ctx, strokeColor: accent, fillColor: accent)
                 x += sparklineSize.width
             }
             if showText {
@@ -261,7 +262,7 @@ enum StatusItemContentRenderer {
         // there's no sensor the thermal item is icon-only and reserves
         // nothing.
         case .thermal: return "100°C"
-        case .gpu: return ""
+        case .gpu: return "100%"
         }
     }
 
@@ -290,7 +291,7 @@ enum StatusItemContentRenderer {
         case .thermal: return sample.cpuTemperatureCelsius.map(Formatting.celsius) ?? ""
         case .battery: return sample.batteryPercent.map { "\($0)%" } ?? "—"
         case .network, .diskIO: return ""
-        case .gpu: return ""
+        case .gpu: return sample.gpuText
         }
     }
 
@@ -356,7 +357,8 @@ enum StatusItemContentRenderer {
         case .battery:
             guard let percent = sample.batteryPercent, !sample.isCharging else { return nil }
             return (100 - Double(percent)) / 100
-        case .network, .diskIO, .thermal, .gpu: return nil
+        case .gpu: return sample.gpuPercent.map { $0 / 100 }
+        case .network, .diskIO, .thermal: return nil
         }
     }
 

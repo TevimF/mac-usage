@@ -39,6 +39,7 @@ final class SystemMetricsEngine: ObservableObject {
     // reading the @Published `sample` (written on main) for the previous
     // history was a cross-thread read of a Swift array.
     private var cpuHistory: [Double] = []
+    private var cpuTimes: [TimeInterval] = []
     private var criticalTracker = CriticalTracker()
     private let historyLimit = 30
     // Snapshot of settings.showProcesses for tick() to read on the timer
@@ -46,6 +47,7 @@ final class SystemMetricsEngine: ObservableObject {
     private var includeProcesses: Bool
     // Same deal for isPanelOpen, which is written on main.
     private var panelIsOpen = false
+    private var gpuInBar = false
     // Set when the process baseline has just been seeded and there's no
     // meaningful delta yet — see restartProcessSampling().
     private var processesPending = false
@@ -68,6 +70,13 @@ final class SystemMetricsEngine: ObservableObject {
 
     private init() {
         includeProcesses = settings.showProcesses
+        settings.$metricOrder.combineLatest(settings.$barMetricCount)
+            .map { order, count in order.prefix(count).contains(.gpu) }
+            .removeDuplicates()
+            .sink { [weak self] enabled in
+                self?.timerQueue.async { [weak self] in self?.gpuInBar = enabled }
+            }
+            .store(in: &cancellables)
 
         settings.$sampleInterval
             .dropFirst()
@@ -115,9 +124,14 @@ final class SystemMetricsEngine: ObservableObject {
         let battery = batterySampler.sample()
         let processes = sampleProcesses()
 
-        cpuHistory.append(cpu.totalPercent)
+        let now = ProcessInfo.processInfo.systemUptime
+        if cpuSampler.hasDelta {
+            cpuHistory.append(cpu.totalPercent)
+            cpuTimes.append(now)
+        }
         if cpuHistory.count > historyLimit {
-            cpuHistory.removeFirst(cpuHistory.count - historyLimit)
+            cpuHistory.removeFirst()
+            cpuTimes.removeFirst()
         }
 
         var next = MetricSample()
@@ -125,12 +139,14 @@ final class SystemMetricsEngine: ObservableObject {
         next.cpuUserPercent = cpu.userPercent
         next.cpuSystemPercent = cpu.systemPercent
         next.cpuHistory = cpuHistory
+        next.cpuTimes = cpuTimes
+        next.gpuPercent = panelIsOpen || gpuInBar ? GPUSampler.shared.sample() : nil
         next.cpuModel = cpu.model
         next.cpuCoreCount = cpu.coreCount
 
         next.memoryUsedGB = memory.usedGB
         next.memoryTotalGB = memory.totalGB
-        next.memoryActiveGB = memory.activeGB
+        next.memoryAppGB = memory.appGB
         next.memoryWiredGB = memory.wiredGB
         next.memoryCompressedGB = memory.compressedGB
         next.swapUsedGB = memory.swapUsedGB

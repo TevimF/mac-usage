@@ -52,10 +52,9 @@ final class SystemMetricsEngineTests: XCTestCase {
         wait(for: [sawPending, sawRows], timeout: 10, enforceOrder: true)
 
         // The merged list includes memory-heavy processes that may be idle.
-        let ceiling = 100 * Double(ProcessInfo.processInfo.activeProcessorCount) + 1
         for usage in engine.sample.processes {
             XCTAssertGreaterThanOrEqual(usage.cpuPercent, 0)
-            XCTAssertLessThan(usage.cpuPercent, ceiling)
+            XCTAssertLessThanOrEqual(usage.cpuPercent, 100)
         }
     }
 

@@ -32,30 +32,10 @@ struct PanelFooterView: View {
             }
             .frame(maxWidth: .infinity)
 
-            // The Lobby credit (design v2, section 09) — 15px mark at 75%
-            // opacity, never colored so it doesn't compete with the
-            // metrics. Clicking it goes straight to the site; the About
-            // window has its own button above.
-            Button(action: openLobbySite) {
-                HStack(spacing: 6) {
-                    LobbyMarkImage()
-                        .frame(width: 15, height: 14)
-                        .opacity(0.75)
-                    Text(L10n.t("Feito pela The Lobby", "Made by The Lobby"))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity)
         }
         .padding(.top, 12)
         .overlay(alignment: .top) {
             Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 0.5)
         }
-    }
-
-    private func openLobbySite() {
-        NSWorkspace.shared.open(LobbyBrand.siteURL)
     }
 }

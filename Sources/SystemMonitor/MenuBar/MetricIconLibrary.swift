@@ -17,7 +17,7 @@ enum MetricIconLibrary {
         case .network: return "arrow.up.arrow.down"
         case .thermal: return "thermometer.medium"
         case .battery: return batterySymbolName(percent: nil, isCharging: false)
-        case .gpu: return "cpu"
+        case .gpu: return "display"
         }
     }
 

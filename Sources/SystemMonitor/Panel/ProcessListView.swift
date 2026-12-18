@@ -28,8 +28,8 @@ struct ProcessListView: View {
     var accent: Color
     @Binding var sortMetric: ProcessSortMetric
 
-    static let meterWidth: CGFloat = 46
-    static let valueWidth: CGFloat = 40
+    static let meterWidth: CGFloat = 34
+    static let valueWidth: CGFloat = 46
     static let columnSpacing: CGFloat = 8
 
     private var sortedRows: [Row] {

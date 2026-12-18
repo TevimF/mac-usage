@@ -20,7 +20,7 @@ enum MetricKind: String, Codable, CaseIterable, Identifiable {
         case .disk: return L10n.t("Disco", "Disk")
         case .diskIO: return L10n.t("Disco E/S", "Disk I/O")
         case .network: return L10n.t("Rede", "Network")
-        case .thermal: return L10n.t("Térmico", "Thermal")
+        case .thermal: return L10n.t("Temperatura", "Temperature")
         case .battery: return L10n.t("Bateria", "Battery")
         case .gpu: return "GPU"
         }
@@ -31,7 +31,5 @@ enum MetricKind: String, Codable, CaseIterable, Identifiable {
     /// item's row.
     var isDualValue: Bool { self == .network || self == .diskIO }
 
-    /// Whether this metric is currently implemented end-to-end. GPU has an
-    /// icon in the family but no reliable public data source yet.
-    var isAvailable: Bool { self != .gpu }
+    var isAvailable: Bool { self != .gpu || GPUSampler.shared.supported }
 }

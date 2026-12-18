@@ -145,15 +145,13 @@ struct MetricOrderEditorView: View {
         switch metric {
         case .cpu: return "\(Formatting.percent(sample.cpuPercent))%"
         case .ram: return "\(Formatting.gb(sample.memoryUsedGB)) / \(Formatting.gb(sample.memoryTotalGB)) GB"
-        case .swap:
-            guard sample.swapTotalGB > 0 else { return L10n.t("não usado", "not used") }
-            return "\(Formatting.gb(sample.swapUsedGB)) / \(Formatting.gb(sample.swapTotalGB)) GB"
+        case .swap: return sample.swapText
         case .disk: return "\(Formatting.gb(sample.diskUsedGB)) / \(Formatting.gb(sample.diskTotalGB)) GB"
         case .diskIO: return "↓ \(Formatting.mbps(sample.diskReadRate)) · ↑ \(Formatting.mbps(sample.diskWriteRate)) MB/s"
         case .network: return "↓ \(Formatting.throughput(sample.networkDownRate)) · ↑ \(Formatting.throughput(sample.networkUpRate))"
         case .thermal: return sample.cpuTemperatureCelsius.map(Formatting.celsius) ?? sample.thermalState.label
         case .battery: return sample.batteryPercent.map { "\($0)%" } ?? "—"
-        case .gpu: return ""
+        case .gpu: return sample.gpuText
         }
     }
 }

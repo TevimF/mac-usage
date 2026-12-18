@@ -13,6 +13,7 @@ final class CPUSampler {
         var coreCount: Int
     }
 
+    private(set) var hasDelta = false
     private var previousLoad: [(user: UInt32, system: UInt32, idle: UInt32, nice: UInt32)] = []
     private let model: String
     private let coreCount: Int
@@ -23,6 +24,7 @@ final class CPUSampler {
     }
 
     func sample() -> Result {
+        hasDelta = false
         var numCPUsU: natural_t = 0
         var cpuInfo: processor_info_array_t?
         var numCpuInfo: mach_msg_type_number_t = 0
@@ -39,25 +41,25 @@ final class CPUSampler {
         var newLoad: [(user: UInt32, system: UInt32, idle: UInt32, nice: UInt32)] = []
         newLoad.reserveCapacity(Int(numCPUsU))
 
-        var userDelta: UInt32 = 0
-        var systemDelta: UInt32 = 0
-        var idleDelta: UInt32 = 0
-        var niceDelta: UInt32 = 0
+        var userDelta: UInt64 = 0
+        var systemDelta: UInt64 = 0
+        var idleDelta: UInt64 = 0
+        var niceDelta: UInt64 = 0
 
         for i in 0..<Int(numCPUsU) {
             let base = i * Int(CPU_STATE_MAX)
-            let user = UInt32(info[base + Int(CPU_STATE_USER)])
-            let system = UInt32(info[base + Int(CPU_STATE_SYSTEM)])
-            let idle = UInt32(info[base + Int(CPU_STATE_IDLE)])
-            let nice = UInt32(info[base + Int(CPU_STATE_NICE)])
+            let user = UInt32(bitPattern: info[base + Int(CPU_STATE_USER)])
+            let system = UInt32(bitPattern: info[base + Int(CPU_STATE_SYSTEM)])
+            let idle = UInt32(bitPattern: info[base + Int(CPU_STATE_IDLE)])
+            let nice = UInt32(bitPattern: info[base + Int(CPU_STATE_NICE)])
             newLoad.append((user, system, idle, nice))
 
             if previousLoad.indices.contains(i) {
                 let prev = previousLoad[i]
-                userDelta += user &- prev.user
-                systemDelta += system &- prev.system
-                idleDelta += idle &- prev.idle
-                niceDelta += nice &- prev.nice
+                userDelta += UInt64(user &- prev.user)
+                systemDelta += UInt64(system &- prev.system)
+                idleDelta += UInt64(idle &- prev.idle)
+                niceDelta += UInt64(nice &- prev.nice)
             }
         }
         previousLoad = newLoad
@@ -67,6 +69,7 @@ final class CPUSampler {
             return Result(totalPercent: 0, userPercent: 0, systemPercent: 0, model: model, coreCount: coreCount)
         }
 
+        hasDelta = true
         let userPct = (Double(userDelta) + Double(niceDelta)) / totalTicks * 100
         let systemPct = Double(systemDelta) / totalTicks * 100
 

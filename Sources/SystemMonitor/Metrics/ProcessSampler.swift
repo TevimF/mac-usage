@@ -1,19 +1,8 @@
 import Foundation
 import Darwin
 
-/// Top processes by CPU% and by resident memory.
-///
-/// CPU% is computed the same way Activity Monitor does: the delta in each
-/// process's accumulated user+system time between two polls, divided by
-/// wall-clock elapsed time. One core fully busy = 100%.
-///
-/// Process names are resolved only for the handful that actually make it
-/// into a top list — `proc_name` on every pid would be ~600 extra syscalls
-/// per tick for rows nobody sees.
-///
-/// The whole sampler only runs while the panel is open (see
-/// SystemMetricsEngine), so it starts cold every time — `seed()` exists to
-/// lay down the baseline that the first real reading diffs against.
+/// Aggregate app bundles before ranking. The baseline includes process
+/// start time so that a reused PID never inherits another app's CPU time.
 final class ProcessSampler {
     struct Result {
         var byCPU: [ProcessUsage]
@@ -22,89 +11,82 @@ final class ProcessSampler {
         static let empty = Result(byCPU: [], byMemory: [])
     }
 
-    private struct RawUsage {
-        let pid: Int32
-        let cpuPercent: Double
-        let memoryMB: Double
+    private struct Baseline {
+        let start: UInt64
+        let ticks: UInt64
+        let name: String
+        let key: String
     }
 
-    private var previousTimes: [Int32: (nanos: UInt64, timestamp: Date)] = [:]
-    private let timebase: mach_timebase_info = {
+    private var previous: [Int32: Baseline] = [:]
+    private var lastTime: TimeInterval?
+    private let cores = max(1, ProcessInfo.processInfo.activeProcessorCount)
+    private let secondsPerTick: Double = {
         var info = mach_timebase_info()
         mach_timebase_info(&info)
-        return info
+        return Double(info.numer) / Double(info.denom) / 1e9
     }()
 
-    /// Records every process's accumulated CPU time as the new baseline,
-    /// discarding the reading itself. `limit: 0` does exactly the walk we
-    /// need — the ranking at the end just has nothing to return.
+    static func percent(seconds: Double, elapsed: Double, cores: Int) -> Double {
+        guard elapsed > 0, cores > 0 else { return 0 }
+        return min(100, max(0, seconds / elapsed / Double(cores) * 100))
+    }
+
+    static func identity(path: String, fallback: String) -> (key: String, name: String) {
+        if let range = path.range(of: ".app/Contents/") {
+            let root = String(path[..<range.lowerBound])
+            return (root + ".app", (root as NSString).lastPathComponent)
+        }
+        return (path.isEmpty ? fallback : path, fallback)
+    }
+
     func seed() {
         _ = sample(limit: 0)
     }
 
     func sample(limit: Int) -> Result {
-        // Excluded on purpose: this app briefly spikes its own CPU while
-        // actively drawing the open panel, and showing up in your own
-        // "biggest consumers" list is confusing self-reference, not a
-        // useful reading of what else is running on the machine.
+        let now = ProcessInfo.processInfo.systemUptime
+        let elapsed = now - (lastTime ?? now)
+        lastTime = now
+        var current: [Int32: Baseline] = [:]
+        var groups: [String: ProcessUsage] = [:]
         let ownPID = ProcessInfo.processInfo.processIdentifier
-        let pids = Self.listPIDs().filter { $0 != ownPID }
-        let now = Date()
-        var raw: [RawUsage] = []
-        raw.reserveCapacity(pids.count)
-
-        for pid in pids {
-            guard let info = Self.taskInfo(pid: pid) else { continue }
-            let nanos = ticksToNanoseconds(info.pti_total_user + info.pti_total_system)
-            let memoryMB = Double(info.pti_resident_size) / 1_048_576
-
-            var cpuPercent = 0.0
-            if let prev = previousTimes[pid] {
-                let elapsed = now.timeIntervalSince(prev.timestamp)
-                if elapsed > 0, nanos >= prev.nanos {
-                    cpuPercent = Double(nanos - prev.nanos) / 1_000_000_000 / elapsed * 100
+        for pid in Self.listPIDs() where pid != ownPID {
+            var info = rusage_info_v2()
+            let rc = withUnsafeMutablePointer(to: &info) { ptr in
+                ptr.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                    proc_pid_rusage(pid, RUSAGE_INFO_V2, $0)
                 }
             }
-            previousTimes[pid] = (nanos, now)
-
-            raw.append(RawUsage(pid: pid, cpuPercent: cpuPercent, memoryMB: memoryMB))
+            guard rc == 0 else { continue }
+            let ticks = info.ri_user_time + info.ri_system_time
+            let start = info.ri_proc_start_abstime
+            let prior = previous[pid]
+            let item: Baseline
+            var seconds = 0.0
+            if let prior, prior.start == start, ticks >= prior.ticks {
+                seconds = Double(ticks - prior.ticks) * secondsPerTick
+                item = Baseline(start: start, ticks: ticks, name: prior.name, key: prior.key)
+            } else {
+                var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+                let size = proc_pidpath(pid, &path, UInt32(path.count))
+                let app = Self.identity(path: size > 0 ? String(cString: path) : "", fallback: Self.processName(pid: pid))
+                item = Baseline(start: start, ticks: ticks, name: app.name, key: app.key)
+            }
+            current[pid] = item
+            guard limit > 0 else { continue }
+            let group = groups[item.key]
+            let cpu = Self.percent(seconds: seconds, elapsed: elapsed, cores: cores)
+            groups[item.key] = ProcessUsage(
+                id: min(pid, group?.id ?? pid), name: item.name,
+                cpuPercent: min(100, (group?.cpuPercent ?? 0) + cpu),
+                memoryMB: (group?.memoryMB ?? 0) + Double(info.ri_phys_footprint) / 1_048_576
+            )
         }
-
-        let currentSet = Set(pids)
-        previousTimes = previousTimes.filter { currentSet.contains($0.key) }
-
-        let topCPU = raw.filter { $0.cpuPercent > 0.05 }
-            .sorted { $0.cpuPercent > $1.cpuPercent }
-            .prefix(limit)
-        let topMemory = raw.filter { $0.memoryMB > 1 }
-            .sorted { $0.memoryMB > $1.memoryMB }
-            .prefix(limit)
-
-        return Result(byCPU: topCPU.map(resolve), byMemory: topMemory.map(resolve))
-    }
-
-    private func resolve(_ usage: RawUsage) -> ProcessUsage {
-        ProcessUsage(
-            id: usage.pid,
-            name: Self.processName(pid: usage.pid),
-            cpuPercent: usage.cpuPercent,
-            memoryMB: usage.memoryMB
-        )
-    }
-
-    private func ticksToNanoseconds(_ ticks: UInt64) -> UInt64 {
-        guard timebase.denom != 0 else { return ticks }
-        return ticks * UInt64(timebase.numer) / UInt64(timebase.denom)
-    }
-
-    private static func taskInfo(pid: Int32) -> proc_taskinfo? {
-        var info = proc_taskinfo()
-        let size = Int32(MemoryLayout<proc_taskinfo>.stride)
-        let result = withUnsafeMutablePointer(to: &info) { ptr -> Int32 in
-            proc_pidinfo(pid, PROC_PIDTASKINFO, 0, ptr, size)
-        }
-        guard result == size else { return nil }
-        return info
+        previous = current
+        let cpu = groups.values.filter { $0.cpuPercent > 0 }.sorted { $0.cpuPercent > $1.cpuPercent }
+        let memory = groups.values.filter { $0.memoryMB > 1 }.sorted { $0.memoryMB > $1.memoryMB }
+        return Result(byCPU: Array(cpu.prefix(limit)), byMemory: Array(memory.prefix(limit)))
     }
 
     private static func listPIDs() -> [Int32] {

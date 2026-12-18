@@ -4,7 +4,7 @@ import Darwin
 /// Physical memory via host_statistics64 (VM stats) and swap via the
 /// vm.swapusage sysctl — same sources Activity Monitor uses internally.
 ///
-/// RAM figures (total/used/active/wired/compressed) are reported in GiB,
+/// RAM figures (total/used/app/wired/compressed) are reported in GiB,
 /// not decimal GB, unlike every other size in this app. Apple's spec sheet
 /// and "Sobre este Mac" both label a machine's physical memory using GiB
 /// magnitude while writing "GB" — a 16 GiB machine is sold as "16GB". A
@@ -17,7 +17,7 @@ final class MemorySampler {
     struct Result {
         var usedGB: Double
         var totalGB: Double
-        var activeGB: Double
+        var appGB: Double
         var wiredGB: Double
         var compressedGB: Double
         var swapUsedGB: Double
@@ -45,24 +45,25 @@ final class MemorySampler {
 
         let totalGB = Double(totalPhysicalBytes) / Self.bytesPerGiB
         guard kr == KERN_SUCCESS else {
-            return Result(usedGB: 0, totalGB: totalGB, activeGB: 0, wiredGB: 0, compressedGB: 0, swapUsedGB: 0, swapTotalGB: 0)
+            return Result(usedGB: 0, totalGB: totalGB, appGB: 0, wiredGB: 0, compressedGB: 0, swapUsedGB: 0, swapTotalGB: 0)
         }
 
         var pageSize: vm_size_t = 0
         host_page_size(mach_host_self(), &pageSize)
         let pageBytes = Double(pageSize)
 
-        let active = Double(stats.active_count) * pageBytes
+        // Anonymous pages include inactive app pages. Exclude reclaimable pages.
+        let app = max(0, Double(stats.internal_page_count) - Double(stats.purgeable_count)) * pageBytes
         let wired = Double(stats.wire_count) * pageBytes
         let compressed = Double(stats.compressor_page_count) * pageBytes
-        let used = active + wired + compressed
+        let used = app + wired + compressed
 
         let (swapUsed, swapTotal) = Self.readSwapUsage()
 
         return Result(
             usedGB: used / Self.bytesPerGiB,
             totalGB: totalGB,
-            activeGB: active / Self.bytesPerGiB,
+            appGB: app / Self.bytesPerGiB,
             wiredGB: wired / Self.bytesPerGiB,
             compressedGB: compressed / Self.bytesPerGiB,
             // Swap keeps decimal GB: it's a dynamic pool macOS manages on
