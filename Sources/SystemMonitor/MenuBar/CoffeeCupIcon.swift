@@ -1,21 +1,30 @@
 import AppKit
 
-/// The design v2 mark (section 07): a flat-rimmed cup with a side handle
-/// and a baseline instead of a saucer. Off is an outlined cup, on is the
-/// same cup with an amber coffee level inset inside it — the silhouette
-/// never changes size between the two, so the state reads as "empty vs.
-/// full" rather than a recolor or an added badge.
-///
-/// The rising vapor wisps aren't drawn here: they need to loop
-/// continuously, which a one-shot `NSImage` can't do. `KeepAwakeStatusItemController`
-/// adds them as `CALayer`s directly on the button, in the same 24-unit
-/// design space this file draws in (see `designSize`), so they line up
-/// with the cup regardless of what size the button ends up at.
+/// The small menu icon only has room for about six distinct changes
+/// above the minimum fill. Keep the panel's countdown independent.
+struct CupState: Equatable {
+    let fraction: Double
+    let indefinite: Bool
+
+    init(_ session: AwakeSession?, at date: Date) {
+        indefinite = session?.duration == .indefinite
+        let remaining = session?.fraction(at: date) ?? 0
+        fraction = remaining > 0 ? max(0.4, (remaining * 10).rounded() / 10) : 0
+    }
+}
+
 enum CoffeeCupIcon {
     static let designSize: CGFloat = 24
     static let coffeeFill = NSColor(red: 0.851, green: 0.627, blue: 0.357, alpha: 1) // #D9A05B
 
-    static func draw(in rect: CGRect, filled: Bool, cupColor: NSColor) {
+    // Keep a visible band even at the menu bar's 1× resolution.
+    static func liquidHeight(fraction: CGFloat, scale: CGFloat) -> CGFloat {
+        guard fraction > 0 else { return 0 }
+        let full = 6.8 * scale
+        return min(full, max(2, full * fraction))
+    }
+
+    static func draw(in rect: CGRect, fraction: CGFloat, cupColor: NSColor, steam: Bool = false) {
         let scale = min(rect.width, rect.height) / designSize
         let offsetX = rect.minX + (rect.width - designSize * scale) / 2
         let offsetY = rect.minY + (rect.height - designSize * scale) / 2
@@ -29,10 +38,22 @@ enum CoffeeCupIcon {
 
         cupColor.setStroke()
 
+        // A static pair of wisps identifies indefinite sessions.
+        if steam {
+            for x: CGFloat in [8.5, 12] {
+                let path = NSBezierPath()
+                path.move(to: p(x, 5.5))
+                path.curve(to: p(x + 0.8, 1.8), controlPoint1: p(x - 1.3, 4), controlPoint2: p(x + 2, 3.5))
+                path.lineCapStyle = .round
+                path.lineWidth = max(1, 1.2 * scale)
+                path.stroke()
+            }
+        }
+
         // Handle: a rounded loop on the right side of the cup wall.
         let handle = NSBezierPath()
         handle.move(to: p(15.5, 10))
-        handle.curve(to: p(15.5, 15), controlPoint1: p(17.4, 10), controlPoint2: p(17.4, 15))
+        handle.curve(to: p(15.5, 15), controlPoint1: p(20.8, 10), controlPoint2: p(20.8, 15))
         handle.lineWidth = strokeWidth
         handle.lineCapStyle = .round
         handle.stroke()
@@ -52,7 +73,7 @@ enum CoffeeCupIcon {
         // Coffee level: a separate, slightly inset path (not a fill of the
         // cup's own outline) so the liquid reads as sitting inside the cup
         // rather than the whole shape swapping color.
-        if filled {
+        if fraction > 0 {
             let level = NSBezierPath()
             level.move(to: p(6.4, 10.2))
             level.line(to: p(14.1, 10.2))
@@ -62,7 +83,13 @@ enum CoffeeCupIcon {
             level.curve(to: p(6.4, 14.1), controlPoint1: p(7.7, 17), controlPoint2: p(6.4, 15.7))
             level.close()
             coffeeFill.setFill()
+            NSGraphicsContext.saveGraphicsState()
+            let bottom = p(6.4, 17)
+            NSBezierPath(rect: CGRect(origin: bottom, size: CGSize(
+                width: 7.7 * scale, height: liquidHeight(fraction: fraction, scale: scale)
+            ))).addClip()
             level.fill()
+            NSGraphicsContext.restoreGraphicsState()
         }
         cup.stroke()
 

@@ -371,10 +371,37 @@ extension ReadmeAssetTests {
 
             let cupSize = CGSize(width: 21, height: StatusItemContentRenderer.contentHeight)
             let cup = NSImage(size: cupSize, flipped: false) { rect in
-                CoffeeCupIcon.draw(in: rect, filled: true, cupColor: cupColor)
+                CoffeeCupIcon.draw(in: rect, fraction: 1, cupColor: cupColor)
                 return true
             }
             try write(cup, named: "state-cup-\(suffix).png")
         }
+    }
+}
+
+extension ReadmeAssetTests {
+    func testGenerateCoffeeProgress() throws {
+        let session = AwakeSession(start: Date(timeIntervalSince1970: 0), duration: .fourHours)
+        let image = NSImage(size: NSSize(width: 520, height: 114), flipped: false) { rect in
+            NSColor(calibratedWhite: 0.14, alpha: 1).setFill()
+            rect.fill()
+            for hour in 0...4 {
+                let x = 52.0 + 104 * Double(hour)
+                let now = session.start.addingTimeInterval(Double(hour) * 3600)
+                CoffeeCupIcon.draw(
+                    in: CGRect(x: x - 36, y: 37, width: 72, height: 72),
+                    fraction: session.fraction(at: now), cupColor: .white
+                )
+                let label = (hour == 4 ? "Fim" : "\(4 - hour) h") as NSString
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+                    .foregroundColor: NSColor.lightGray
+                ]
+                let origin = CGPoint(x: x - label.size(withAttributes: attrs).width / 2, y: 14)
+                label.draw(at: origin, withAttributes: attrs)
+            }
+            return true
+        }
+        try write(image, named: "coffee-progress.png")
     }
 }

@@ -1,0 +1,44 @@
+name: System Monitor
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: Desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 xvfb xauth
+      - run: python -m pip install -r requirements.txt pyinstaller
+      - if: runner.os == 'Windows'
+        run: python -m unittest -v
+      - if: runner.os == 'Linux'
+        run: QT_QPA_PLATFORM=xcb xvfb-run -a python -m unittest -v
+      - run: python -m PyInstaller --windowed --name SystemMonitor main.py
+      - if: runner.os == 'Linux'
+        run: tar -C dist -czf SystemMonitor.tar.gz SystemMonitor
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SystemMonitor-${{ runner.os }}
+          path: ${{ runner.os == 'Linux' && 'Desktop/SystemMonitor.tar.gz' || 'Desktop/dist/SystemMonitor/' }}
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+      - run: ./Scripts/build_app.sh

@@ -51,10 +51,10 @@ final class SystemMetricsEngineTests: XCTestCase {
         engine.isPanelOpen = true
         wait(for: [sawPending, sawRows], timeout: 10, enforceOrder: true)
 
-        // And the readings that land are real, not a divide-by-nothing.
+        // The merged list includes memory-heavy processes that may be idle.
         let ceiling = 100 * Double(ProcessInfo.processInfo.activeProcessorCount) + 1
         for usage in engine.sample.processes {
-            XCTAssertGreaterThan(usage.cpuPercent, 0)
+            XCTAssertGreaterThanOrEqual(usage.cpuPercent, 0)
             XCTAssertLessThan(usage.cpuPercent, ceiling)
         }
     }

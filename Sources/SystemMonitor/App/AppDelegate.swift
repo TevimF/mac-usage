@@ -24,6 +24,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        if let raw = ProcessInfo.processInfo.environment["SYSTEM_MONITOR_SESSION_START"],
+           let seconds = TimeInterval(raw), seconds.isFinite {
+            KeepAwakeController.shared.resumeForUpdate(start: Date(timeIntervalSince1970: seconds))
+        }
         popoverController.attach(settingsWindowController: settingsWindowController, aboutWindowController: aboutWindowController)
         menuBarController = MenuBarController(popoverController: popoverController)
     }

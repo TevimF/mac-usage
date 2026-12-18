@@ -3,3 +3,9 @@
 .icon-build/
 *.app
 .DS_Store
+
+.venv/
+__pycache__/
+Desktop/build/
+Desktop/dist/
+Desktop/*.spec

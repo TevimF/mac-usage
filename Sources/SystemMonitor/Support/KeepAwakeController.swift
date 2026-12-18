@@ -3,6 +3,24 @@ import Foundation
 import IOKit.pwr_mgt
 import UserNotifications
 
+struct AwakeSession {
+    let start: Date
+    let duration: KeepAwakeDuration
+
+    var end: Date? {
+        duration == .indefinite ? nil : start.addingTimeInterval(duration.rawValue)
+    }
+
+    func remaining(at date: Date) -> TimeInterval? {
+        end.map { min(duration.rawValue, max(0, $0.timeIntervalSince(date))) }
+    }
+
+    func fraction(at date: Date) -> Double {
+        guard let seconds = remaining(at: date) else { return 1 }
+        return seconds / duration.rawValue
+    }
+}
+
 /// Prevents the display from sleeping due to inactivity — the same public
 /// IOKit power-management assertion Caffeine/Amphetamine use (no private
 /// APIs, no entitlements). Deliberately not persisted across launches: like
@@ -15,10 +33,10 @@ import UserNotifications
 final class KeepAwakeController: ObservableObject {
     static let shared = KeepAwakeController()
 
-    @Published private(set) var isActive = false
+    @Published private(set) var session: AwakeSession?
+    var isActive: Bool { session != nil }
     private var assertionID: IOPMAssertionID = 0
     private var autoDisableTimer: Timer?
-    private var activatedAt: Date?
     private var durationObserver: AnyCancellable?
 
     private init() {
@@ -31,8 +49,8 @@ final class KeepAwakeController: ObservableObject {
         durationObserver = AppSettings.shared.$keepAwakeDuration
             .dropFirst()
             .sink { [weak self] newDuration in
-                guard let self, self.isActive else { return }
-                self.scheduleAutoDisable(duration: newDuration)
+                guard let self, let session = self.session else { return }
+                self.schedule(AwakeSession(start: session.start, duration: newDuration))
             }
     }
 
@@ -40,13 +58,16 @@ final class KeepAwakeController: ObservableObject {
         isActive ? disable() : enable()
     }
 
-    var remainingSeconds: TimeInterval? {
-        guard isActive, let activatedAt, AppSettings.shared.keepAwakeDuration != .indefinite else { return nil }
-        let elapsed = Date().timeIntervalSince(activatedAt)
-        return max(0, AppSettings.shared.keepAwakeDuration.rawValue - elapsed)
+    // Only an explicit update launch can carry over a timed session.
+    // Ordinary launches still start with the display assertion off.
+    func resumeForUpdate(start: Date) {
+        let session = AwakeSession(start: start, duration: AppSettings.shared.keepAwakeDuration)
+        let now = Date()
+        guard start <= now, let end = session.end, end > now else { return }
+        enable(start: start)
     }
 
-    private func enable() {
+    private func enable(start: Date = Date()) {
         guard !isActive else { return }
         var id: IOPMAssertionID = 0
         let result = IOPMAssertionCreateWithName(
@@ -62,36 +83,35 @@ final class KeepAwakeController: ObservableObject {
             return
         }
         assertionID = id
-        isActive = true
-        activatedAt = Date()
-        scheduleAutoDisable(duration: AppSettings.shared.keepAwakeDuration)
+        schedule(AwakeSession(start: start, duration: AppSettings.shared.keepAwakeDuration))
     }
 
     private func disable() {
         guard isActive else { return }
         autoDisableTimer?.invalidate()
         autoDisableTimer = nil
-        activatedAt = nil
         IOPMAssertionRelease(assertionID)
         assertionID = 0
-        isActive = false
+        session = nil
     }
 
-    private func scheduleAutoDisable(duration: KeepAwakeDuration) {
+    private func schedule(_ next: AwakeSession) {
         autoDisableTimer?.invalidate()
         autoDisableTimer = nil
-        guard duration != .indefinite, let activatedAt else { return }
-        let remaining = duration.rawValue - Date().timeIntervalSince(activatedAt)
+        session = next
+        guard let remaining = next.remaining(at: Date()) else { return }
         // Switching to a duration the activation has already outlived just
         // turns it off now — quietly, since the user is mid-interaction.
         guard remaining > 0 else {
             disable()
             return
         }
-        autoDisableTimer = Timer.scheduledTimer(withTimeInterval: remaining, repeats: false) { [weak self] _ in
+        let timer = Timer(timeInterval: remaining, repeats: false) { [weak self] _ in
             self?.disable()
             self?.notifyExpired()
         }
+        autoDisableTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     /// Only the timer firing calls this — a manual toggle-off is something
