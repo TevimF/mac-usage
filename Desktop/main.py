@@ -1,5 +1,6 @@
 import sys
 from contextlib import ExitStack
+from datetime import datetime
 
 import psutil
 from metrics import Monitor
@@ -11,6 +12,7 @@ from PySide6.QtCore import (
     QSettings,
     Qt,
     QThread,
+    QTime,
     QTimer,
     Signal,
     Slot,
@@ -26,7 +28,10 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -34,9 +39,11 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSystemTrayIcon,
+    QTimeEdit,
     QVBoxLayout,
     QWidget,
 )
+from session import battery_blocks, deadline
 from wakepy import ActivationError, keep
 
 TITLE = "System Monitor"
@@ -159,6 +166,8 @@ class Panel(QWidget):
             QLabel#muted { color:#a4bbcf; }
             QPushButton, QComboBox { padding:6px 9px; border-radius:5px; background:#253447; }
             QPushButton:hover, QComboBox:hover { background:#354b63; }
+            QCheckBox::indicator { width:14px; height:14px; border:1px solid #a4bbcf; border-radius:4px; }
+            QCheckBox::indicator:checked { background:#65e1ca; border:2px solid #253447; }
             QComboBox QAbstractItemView { selection-background-color:#354b63; }
         """)
         layout = QVBoxLayout(self)
@@ -233,6 +242,43 @@ class Panel(QWidget):
             ]
         )
         footer.addWidget(self.awake)
+        self.extra = QPushButton("+15 min")
+        self.extra.clicked.connect(self.extend)
+        footer.addWidget(self.extra)
+        self.until_button = QPushButton(tr_text("Até…", "Until…"))
+        self.until_button.clicked.connect(self.choose_time)
+        footer.addWidget(self.until_button)
+        options = QHBoxLayout()
+        layout.addLayout(options)
+        self.computer = QCheckBox(
+            tr_text("Permitir apagar a tela", "Allow display sleep")
+        )
+        self.computer.setChecked(self.settings.value("computerOnly", False, type=bool))
+        self.computer.toggled.connect(self.change_mode)
+        options.addWidget(self.computer, 1)
+        self.battery = None
+        self.protection = self.choice(
+            options,
+            "protection",
+            [
+                tr_text("Sem proteção", "No protection"),
+                tr_text("Fora da tomada", "On battery"),
+                tr_text("Bateria ≤ 10%", "Battery ≤ 10%"),
+                tr_text("Bateria ≤ 20%", "Battery ≤ 20%"),
+                tr_text("Bateria ≤ 30%", "Battery ≤ 30%"),
+            ],
+            0,
+        )
+        self.protection.setToolTip(
+            tr_text("Encerrar sessão na bateria", "Stop session on battery")
+        )
+        self.protection.hide()
+        self.protection.currentIndexChanged.connect(self.check_power)
+        self.notice = QLabel()
+        self.notice.hide()
+        layout.addWidget(self.notice)
+        self.end = None
+        self.total_ms = 0
         self.inhibitor = ExitStack()
         self.expiry = QTimer(self, singleShot=True)
         self.expiry.setTimerType(Qt.PreciseTimer)
@@ -277,32 +323,135 @@ class Panel(QWidget):
         layout.addWidget(box)
         return box
 
+    def check_power(self):
+        limit = [0, 1, 10, 20, 30][self.protection.currentIndex()]
+        blocked = battery_blocks(limit, self.battery)
+        if blocked:
+            self.awake.setCurrentIndex(0)
+            self.notice.setText(
+                tr_text("Proteção da bateria ativa", "Battery protection active")
+            )
+        self.notice.setVisible(blocked)
+        return blocked
+
+    def change_mode(self, computer_only):
+        self.settings.setValue("computerOnly", computer_only)
+        if self.awake.currentIndex():
+            self.inhibitor.close()
+            self.acquire()
+        self.update_cup()
+
+    def acquire(self):
+        mode = keep.running if self.computer.isChecked() else keep.presenting
+        try:
+            self.inhibitor.enter_context(mode(on_fail="error"))
+            return True
+        except (ActivationError, OSError) as error:
+            self.awake.setCurrentIndex(0)
+            QMessageBox.warning(self, TITLE, str(error))
+            return False
+
+    def choose_time(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr_text("Manter ativo até", "Keep awake until"))
+        layout = QVBoxLayout(dialog)
+        field = QTimeEdit(QTime.currentTime().addSecs(3600))
+        field.setDisplayFormat("HH:mm")
+        layout.addWidget(field)
+        preview = QLabel()
+        layout.addWidget(preview)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+
+        def update():
+            now = datetime.now()
+            selected = field.time()
+            dialog.target = deadline(now, selected.hour(), selected.minute())
+            day = (
+                tr_text("Hoje", "Today")
+                if dialog.target.date() == now.date()
+                else tr_text("Amanhã", "Tomorrow")
+            )
+            preview.setText(f"{day} · {dialog.target:%H:%M}")
+
+        field.timeChanged.connect(update)
+        update()
+        if dialog.exec() == QDialog.Accepted:
+            self.start_until(dialog.target)
+        dialog.deleteLater()
+
+    def display_target(self, target):
+        self.awake.blockSignals(True)
+        if self.awake.count() == 7:
+            self.awake.addItem("")
+        self.awake.setItemText(7, target.strftime("%H:%M"))
+        self.awake.setCurrentIndex(7)
+        self.awake.blockSignals(False)
+
+    def start_until(self, target):
+        ms = round((target.timestamp() - datetime.now().timestamp()) * 1000)
+        if ms <= 0 or self.check_power():
+            return
+        if not self.awake.currentIndex() and not self.acquire():
+            return
+        self.display_target(target)
+        self.arm(target, ms)
+
     def keep_awake(self, index):
+        if index == 7:
+            return
+        if self.awake.count() > 7:
+            self.awake.removeItem(7)
         self.expiry.stop()
         self.countdown.stop()
+        self.end = None
         self.inhibitor.close()
         if not index:
             self.update_cup()
             return
-        try:
-            self.inhibitor.enter_context(keep.presenting(on_fail="error"))
-        except (ActivationError, OSError) as error:
-            self.awake.setCurrentIndex(0)
-            QMessageBox.warning(self, TITLE, str(error))
+        if self.check_power() or not self.acquire():
             return
         minutes = [0, 15, 30, 60, 120, 240, 0][index]
         if minutes:
-            self.expiry.start(minutes * 60000)
-            if self.panel_visible():
-                self.countdown.start()
+            ms = minutes * 60000
+            self.arm(datetime.fromtimestamp(datetime.now().timestamp() + ms / 1000), ms)
+        else:
+            self.update_cup()
+
+    def arm(self, target, ms):
+        self.end = target
+        self.total_ms = ms
+        self.expiry.start(ms)
+        if self.panel_visible():
+            self.countdown.start()
+        self.update_cup()
+
+    def extend(self):
+        if not self.expiry.isActive():
+            return
+        remaining = self.expiry.remainingTime() + 900000
+        self.total_ms += 900000
+        self.end = datetime.fromtimestamp(self.end.timestamp() + 900)
+        self.expiry.start(remaining)
+        self.display_target(self.end)
         self.update_cup()
 
     def update_cup(self):
-        text = tr_text("Tela ativa", "Keep awake")
+        self.extra.setVisible(self.expiry.isActive())
+        text = (
+            tr_text("Computador", "Computer")
+            if self.computer.isChecked()
+            else tr_text("Tela ativa", "Keep awake")
+        )
+        self.awake_label.setToolTip(
+            self.end.strftime("%d/%m %H:%M") if self.end else ""
+        )
         fraction = 1.0 if self.awake.currentIndex() else 0.0
         if self.expiry.isActive():
             remaining = max(0, self.expiry.remainingTime())
-            fraction = min(1.0, remaining / self.expiry.interval())
+            fraction = min(1.0, remaining / self.total_ms)
             minutes, seconds = divmod((remaining + 999) // 1000, 60)
             text = f"{minutes // 60}:{minutes % 60:02}:{seconds:02}"
         height = self.cup.liquid_height
@@ -368,6 +517,11 @@ class Panel(QWidget):
             self.cpu.setText("CPU   —")
             self.tray.setToolTip(str(sample))
             return
+        self.battery = sample.battery
+        self.protection.setVisible(self.battery is not None)
+        self.check_power()
+        if self.end and datetime.now().timestamp() >= self.end.timestamp():
+            self.awake.setCurrentIndex(0)
         key = (round(sample.cpu), sample.critical)
         if key != self.tray_key:
             self.tray.setIcon(icon(*key))

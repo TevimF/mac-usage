@@ -5,14 +5,44 @@ struct KeepAwakeRowView: View {
     @ObservedObject private var settings = AppSettings.shared
     @Environment(\.colorScheme) private var scheme
 
+    @State private var choosingTime = false
+    @State private var chosenTime = Date().addingTimeInterval(3600)
+
     var body: some View {
         let session = controller.session
         let active = session != nil
-        let title = L10n.t("Manter tela ativa", "Keep screen awake")
+        let title = controller.title
         VStack(spacing: 4) {
-            HStack(spacing: 8) {
+            HStack(spacing: 5) {
                 Text(title).font(.system(size: 12.5, weight: .semibold))
-                Spacer()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
+                if session?.end != nil {
+                    Button("+15 min") { controller.extend() }
+                        .controlSize(.small)
+                        .help(L10n.t("Adicionar 15 minutos à sessão", "Add 15 minutes to this session"))
+                }
+                Menu {
+                    Toggle(L10n.t("Permitir apagar a tela", "Allow display sleep"), isOn: Binding(
+                        get: { controller.computerOnly }, set: controller.setComputerOnly
+                    ))
+                    if controller.hasBattery {
+                        Picker(L10n.t("Proteção da bateria", "Battery protection"), selection: $controller.protection) {
+                            ForEach(BatteryStop.allCases, id: \.self) { option in
+                                Text(option.label).tag(option)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel(L10n.t("Tela e bateria", "Display and battery"))
+                .help(L10n.t("Tela e bateria", "Display and battery"))
                 Toggle(title, isOn: Binding(
                     get: { controller.isActive },
                     set: { _ in controller.toggle() }
@@ -32,28 +62,56 @@ struct KeepAwakeRowView: View {
                             Text(countdown)
                                 .monospacedDigit()
                                 .font(.system(size: 11, weight: .medium))
-                            Text("· " + L10n.t("até", "until") + " " + end.formatted(date: .omitted, time: .shortened))
+                            Text(endLabel(end))
                                 .detailStyle()
                         }
                         .accessibilityElement(children: .combine)
                     }
                 } else {
                     cup(active ? 1 : 0)
-                    Text(active ? L10n.t("Sem limite", "No time limit") : L10n.t("Duração", "Duration"))
+                    Text(active ? L10n.t("Sem limite", "No time limit") : L10n.t("Padrão", "Default") + " · " + settings.keepAwakeDuration.label)
                         .detailStyle()
                 }
                 Spacer(minLength: 2)
-                Picker(L10n.t("Duração", "Duration"), selection: $settings.keepAwakeDuration) {
+                Menu(active ? L10n.t("Alterar", "Change") : L10n.t("Iniciar", "Start")) {
                     ForEach(KeepAwakeDuration.allCases) { duration in
-                        Text(duration.label).tag(duration)
+                        Button(duration.label) {
+                            choosingTime = false
+                            controller.begin(duration)
+                        }
+                    }
+                    Divider()
+                    Button(L10n.t("Até um horário…", "Until a time…")) {
+                        chosenTime = session?.end ?? Date().addingTimeInterval(3600)
+                        choosingTime = true
                     }
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
                 .controlSize(.small)
                 .fixedSize()
             }
             .lineLimit(1)
+            if choosingTime {
+                let deadline = AwakeSession.deadline(time: chosenTime, after: Date())
+                HStack(spacing: 6) {
+                    DatePicker(L10n.t("Até", "Until"), selection: $chosenTime, displayedComponents: .hourAndMinute)
+                        .datePickerStyle(.stepperField)
+                        .fixedSize()
+                    if let deadline, Calendar.current.isDateInTomorrow(deadline) {
+                        Text(L10n.t("amanhã", "tomorrow")).detailStyle()
+                    }
+                    Spacer(minLength: 0)
+                    Button(L10n.t("Cancelar", "Cancel")) { choosingTime = false }
+                    Button("OK") {
+                        if let deadline { controller.until(deadline) }
+                        choosingTime = false
+                    }
+                    .disabled(deadline == nil)
+                }
+                .controlSize(.small)
+            }
+            if let message = controller.message {
+                Text(message).detailStyle()
+            }
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 8)
@@ -61,6 +119,11 @@ struct KeepAwakeRowView: View {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .fill(active ? Color(nsColor: CoffeeCupIcon.coffeeFill).opacity(0.12) : Color.primary.opacity(0.06))
         )
+    }
+
+    private func endLabel(_ end: Date) -> String {
+        let day = Calendar.current.isDateInTomorrow(end) ? L10n.t("amanhã", "tomorrow") : L10n.t("até", "until")
+        return day + " " + end.formatted(date: .omitted, time: .shortened)
     }
 
     private func cup(_ fraction: Double) -> some View {

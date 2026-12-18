@@ -28,17 +28,17 @@ private struct GeneralSettingsTab: View {
     var body: some View {
         Form {
             Section {
-                Picker(L10n.t("Duração", "Duration"), selection: $settings.keepAwakeDuration) {
+                Picker(L10n.t("Duração padrão", "Default duration"), selection: $settings.keepAwakeDuration) {
                     ForEach(KeepAwakeDuration.allCases) { duration in
                         Text(duration.label).tag(duration)
                     }
                 }
             } header: {
-                Text(L10n.t("Manter tela acesa", "Keep screen awake"))
+                Text(L10n.t("Manter ativo", "Keep awake"))
             } footer: {
                 SettingsHelp(L10n.t(
-                    "Quanto tempo a xícara na barra de menu segura a tela antes de desligar sozinha.",
-                    "How long the cup in the menu bar holds the screen before switching itself off."
+                    "Vale para o próximo clique na xícara. A sessão atual mantém o horário de término.",
+                    "Applies the next time you click the cup. The current session keeps its end time."
                 ))
             }
 

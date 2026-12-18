@@ -5,85 +5,149 @@ import UserNotifications
 
 struct AwakeSession {
     let start: Date
-    let duration: KeepAwakeDuration
+    let end: Date?
 
-    var end: Date? {
-        duration == .indefinite ? nil : start.addingTimeInterval(duration.rawValue)
+    init(start: Date, duration: KeepAwakeDuration) {
+        self.init(start: start, end: duration == .indefinite ? nil : start.addingTimeInterval(duration.rawValue))
+    }
+
+    init(start: Date, end: Date?) {
+        self.start = start
+        self.end = end
+    }
+
+    static func deadline(time: Date, after now: Date, calendar: Calendar = .current) -> Date? {
+        var parts = calendar.dateComponents([.hour, .minute], from: time)
+        parts.second = 0
+        return calendar.nextDate(after: now, matching: parts, matchingPolicy: .nextTime)
+    }
+
+    func extended() -> AwakeSession {
+        AwakeSession(start: start, end: end?.addingTimeInterval(900))
     }
 
     func remaining(at date: Date) -> TimeInterval? {
-        end.map { min(duration.rawValue, max(0, $0.timeIntervalSince(date))) }
+        end.map { max(0, $0.timeIntervalSince(max(start, date))) }
     }
 
     func fraction(at date: Date) -> Double {
-        guard let seconds = remaining(at: date) else { return 1 }
-        return seconds / duration.rawValue
+        guard let end, let seconds = remaining(at: date) else { return 1 }
+        return end > start ? seconds / end.timeIntervalSince(start) : 0
     }
 }
 
-/// Prevents the display from sleeping due to inactivity — the same public
-/// IOKit power-management assertion Caffeine/Amphetamine use (no private
-/// APIs, no entitlements). Deliberately not persisted across launches: like
-/// the original Caffeine, it resets to off when the app restarts instead of
-/// silently holding an assertion left over from a previous session.
-///
-/// Auto-disables after the duration configured in Settings — indefinite is
-/// its own case, not a magic number, so there's no risk of "0 minutes"
-/// silently meaning "forever" somewhere down the line.
+enum BatteryStop: Int, CaseIterable {
+    case off = 0, unplugged = 1, ten = 10, twenty = 20, thirty = 30
+
+    var label: String {
+        switch self {
+        case .off: return L10n.t("Desligada", "Off")
+        case .unplugged: return L10n.t("Fora da tomada", "On battery")
+        default: return "\(rawValue)%"
+        }
+    }
+
+    func blocks(percent: Int?, onBattery: Bool) -> Bool {
+        guard self != .off, onBattery, let percent else { return false }
+        return self == .unplugged || percent <= rawValue
+    }
+}
+
 final class KeepAwakeController: ObservableObject {
     static let shared = KeepAwakeController()
 
     @Published private(set) var session: AwakeSession?
+    @Published private(set) var computerOnly = UserDefaults.standard.bool(forKey: "awake.computerOnly")
+    @Published var protection = BatteryStop(rawValue: UserDefaults.standard.integer(forKey: "awake.battery")) ?? .off {
+        didSet {
+            UserDefaults.standard.set(protection.rawValue, forKey: "awake.battery")
+            checkPower(SystemMetricsEngine.shared.sample)
+        }
+    }
+    @Published private(set) var hasBattery = false
+    @Published private(set) var message: String?
     var isActive: Bool { session != nil }
+    var title: String {
+        computerOnly ? L10n.t("Manter Mac ativo", "Keep Mac awake") : L10n.t("Manter tela ativa", "Keep screen awake")
+    }
+
     private var assertionID: IOPMAssertionID = 0
     private var autoDisableTimer: Timer?
-    private var durationObserver: AnyCancellable?
+    private var powerObserver: AnyCancellable?
 
     private init() {
-        // Picking a new duration while already active reschedules the
-        // running countdown from the original activation moment — without
-        // this, the tooltip/panel showed the remaining time implied by the
-        // new duration while the timer still fired at the old one. The sink
-        // gets the new value as its payload ($-publishers emit at willSet,
-        // when the property itself still holds the old duration).
-        durationObserver = AppSettings.shared.$keepAwakeDuration
-            .dropFirst()
-            .sink { [weak self] newDuration in
-                guard let self, let session = self.session else { return }
-                self.schedule(AwakeSession(start: session.start, duration: newDuration))
-            }
+        powerObserver = SystemMetricsEngine.shared.$sample.sink { [weak self] sample in
+            self?.checkPower(sample)
+        }
     }
+
+    private func checkPower(_ sample: MetricSample) {
+        let present = sample.batteryPercent != nil
+        if hasBattery != present { hasBattery = present }
+        if protection.blocks(percent: sample.batteryPercent, onBattery: sample.onBattery) {
+            if isActive { disable() }
+            if message == nil { message = L10n.t("Proteção da bateria ativa", "Battery protection active") }
+        } else if message != nil && !failed {
+            message = nil
+        }
+    }
+
+    private var failed = false
 
     func toggle() {
-        isActive ? disable() : enable()
+        if isActive { disable() } else { begin(AppSettings.shared.keepAwakeDuration) }
     }
 
-    // Only an explicit update launch can carry over a timed session.
-    // Ordinary launches still start with the display assertion off.
+    func begin(_ duration: KeepAwakeDuration) {
+        start(AwakeSession(start: Date(), duration: duration))
+    }
+
+    func until(_ end: Date) {
+        start(AwakeSession(start: Date(), end: end))
+    }
+
+    func extend() {
+        guard let session, let end = session.end, end > Date() else { return }
+        schedule(session.extended())
+    }
+
     func resumeForUpdate(start: Date) {
         let session = AwakeSession(start: start, duration: AppSettings.shared.keepAwakeDuration)
-        let now = Date()
-        guard start <= now, let end = session.end, end > now else { return }
-        enable(start: start)
+        guard start <= Date(), let end = session.end, end > Date() else { return }
+        self.start(session)
     }
 
-    private func enable(start: Date = Date()) {
-        guard !isActive else { return }
+    func setComputerOnly(_ value: Bool) {
+        guard value != computerOnly else { return }
+        guard !isActive || acquire(computerOnly: value) else { return }
+        computerOnly = value
+        UserDefaults.standard.set(value, forKey: "awake.computerOnly")
+    }
+
+    private func start(_ next: AwakeSession) {
+        if let end = next.end, end <= Date() { return }
+        failed = false
+        message = nil
+        checkPower(SystemMetricsEngine.shared.sample)
+        guard message == nil, isActive || acquire(computerOnly: computerOnly) else { return }
+        schedule(next)
+    }
+
+    private func acquire(computerOnly: Bool) -> Bool {
         var id: IOPMAssertionID = 0
-        let result = IOPMAssertionCreateWithName(
-            kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
-            IOPMAssertionLevel(kIOPMAssertionLevelOn),
-            // Shows up in `pmset -g assertions`, so it follows the app's
-            // language like every other user-visible string.
-            L10n.t("Mac usage — manter tela acesa", "Mac usage — keep the screen awake") as CFString,
-            &id
-        )
-        guard result == kIOReturnSuccess else {
-            NSLog("KeepAwakeController: failed to create assertion (\(result))")
-            return
+        let type = computerOnly ? kIOPMAssertionTypePreventUserIdleSystemSleep : kIOPMAssertionTypePreventUserIdleDisplaySleep
+        let reason = computerOnly ? "Mac usage — keep Mac awake" : "Mac usage — keep screen awake"
+        guard IOPMAssertionCreateWithName(type as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                                          reason as CFString, &id) == kIOReturnSuccess else {
+            failed = true
+            message = L10n.t("Não foi possível ativar o modo", "Could not activate mode")
+            return false
         }
+        if isActive { IOPMAssertionRelease(assertionID) }
         assertionID = id
-        schedule(AwakeSession(start: start, duration: AppSettings.shared.keepAwakeDuration))
+        failed = false
+        message = nil
+        return true
     }
 
     private func disable() {
@@ -99,14 +163,8 @@ final class KeepAwakeController: ObservableObject {
         autoDisableTimer?.invalidate()
         autoDisableTimer = nil
         session = next
-        guard let remaining = next.remaining(at: Date()) else { return }
-        // Switching to a duration the activation has already outlived just
-        // turns it off now — quietly, since the user is mid-interaction.
-        guard remaining > 0 else {
-            disable()
-            return
-        }
-        let timer = Timer(timeInterval: remaining, repeats: false) { [weak self] _ in
+        guard let end = next.end else { return }
+        let timer = Timer(fire: end, interval: 0, repeats: false) { [weak self] _ in
             self?.disable()
             self?.notifyExpired()
         }
@@ -114,27 +172,14 @@ final class KeepAwakeController: ObservableObject {
         RunLoop.main.add(timer, forMode: .common)
     }
 
-    /// Only the timer firing calls this — a manual toggle-off is something
-    /// the user just did themselves and doesn't need announcing back to
-    /// them. Authorization is requested lazily, at the point a notification
-    /// is actually needed; macOS only prompts once per install, so this is
-    /// safe to call every time. A denied/undetermined authorization just
-    /// means no notification shows — never a crash or a repeated prompt.
     private func notifyExpired() {
-        // UNUserNotificationCenter needs a real bundle identifier — calling
-        // it from the unbundled debug binary (`swift build && .build/debug/SystemMonitor`,
-        // used for quick iteration) has none, so skip rather than risk a
-        // runtime fault there. The packaged `Mac usage.app` always has one.
         guard Bundle.main.bundleIdentifier != nil else { return }
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert]) { granted, _ in
             guard granted else { return }
             let content = UNMutableNotificationContent()
             content.title = "Mac usage"
-            content.body = L10n.t(
-                "Tela liberada — o tempo de manter tela ativa acabou.",
-                "Screen released — the keep-awake time is up."
-            )
+            content.body = L10n.t("A sessão terminou. O Mac voltou aos ajustes de energia.", "Session ended. Your usual energy settings apply again.")
             let request = UNNotificationRequest(identifier: "keep-awake-expired", content: content, trigger: nil)
             center.add(request)
         }

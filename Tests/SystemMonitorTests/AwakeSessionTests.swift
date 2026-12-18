@@ -39,6 +39,35 @@ final class AwakeSessionTests: XCTestCase {
         }
     }
 
+    func testExtensionOnlyMovesTheDeadline() throws {
+        let original = AwakeSession(start: start, duration: .twoHours)
+        let longer = original.extended().extended()
+        XCTAssertEqual(longer.start, original.start)
+        XCTAssertEqual(try XCTUnwrap(longer.end).timeIntervalSince(start), 9000)
+        XCTAssertEqual(original.remaining(at: start), 7200)
+        XCTAssertEqual(longer.fraction(at: start.addingTimeInterval(4500)), 0.5)
+        XCTAssertNil(AwakeSession(start: start, duration: .indefinite).extended().end)
+    }
+
+    func testClockTimeRollsOverAtMidnight() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = start.addingTimeInterval(12 * 3600 + 30)
+        let future = start.addingTimeInterval(13 * 3600)
+        XCTAssertEqual(AwakeSession.deadline(time: future, after: now, calendar: calendar), future)
+        XCTAssertEqual(AwakeSession.deadline(time: start, after: now, calendar: calendar), start.addingTimeInterval(86400))
+        XCTAssertEqual(AwakeSession.deadline(time: now, after: now, calendar: calendar), start.addingTimeInterval(36 * 3600))
+    }
+
+    func testBatteryStopsOnlyWhenDischarging() {
+        XCTAssertFalse(BatteryStop.twenty.blocks(percent: 10, onBattery: false))
+        XCTAssertFalse(BatteryStop.twenty.blocks(percent: nil, onBattery: true))
+        XCTAssertFalse(BatteryStop.twenty.blocks(percent: 21, onBattery: true))
+        XCTAssertTrue(BatteryStop.twenty.blocks(percent: 20, onBattery: true))
+        XCTAssertTrue(BatteryStop.unplugged.blocks(percent: 100, onBattery: true))
+        XCTAssertFalse(BatteryStop.off.blocks(percent: 1, onBattery: true))
+    }
+
     func testIndefiniteStaysFull() {
         let session = AwakeSession(start: start, duration: .indefinite)
         XCTAssertNil(session.end)

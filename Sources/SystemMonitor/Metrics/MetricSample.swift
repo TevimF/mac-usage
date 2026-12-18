@@ -45,6 +45,7 @@ struct MetricSample: Equatable {
     var cpuTemperatureCelsius: Double?
 
     // Battery
+    var onBattery = false
     var batteryPercent: Int?
     var batteryTimeRemainingMinutes: Int?
     var isCharging: Bool = false

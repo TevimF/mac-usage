@@ -8,6 +8,7 @@ final class BatterySampler {
         var percent: Int?
         var minutesRemaining: Int?
         var isCharging: Bool
+        var onBattery: Bool = false
     }
 
     func sample() -> Result {
@@ -37,6 +38,7 @@ final class BatterySampler {
             minutesRemaining = (timeToEmpty ?? -1) > 0 ? timeToEmpty : nil
         }
 
-        return Result(percent: percent, minutesRemaining: minutesRemaining, isCharging: isCharging)
+        let onBattery = (description[kIOPSPowerSourceStateKey] as? String) == kIOPSBatteryPowerValue
+        return Result(percent: percent, minutesRemaining: minutesRemaining, isCharging: isCharging, onBattery: onBattery)
     }
 }

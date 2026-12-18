@@ -59,7 +59,12 @@ final class KeepAwakeStatusItemController: NSObject {
     private func showDurationMenu() {
         guard let statusItem, let button = statusItem.button else { return }
         let menu = NSMenu()
-        let header = NSMenuItem(title: L10n.t("Manter ativa por", "Keep awake for"), action: nil, keyEquivalent: "")
+        if controller.session?.end != nil {
+            let extend = menu.addItem(withTitle: "+15 min", action: #selector(extendSession), keyEquivalent: "")
+            extend.target = self
+            menu.addItem(.separator())
+        }
+        let header = NSMenuItem(title: controller.title, action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
         menu.addItem(.separator())
@@ -67,7 +72,6 @@ final class KeepAwakeStatusItemController: NSObject {
             let item = NSMenuItem(title: duration.label, action: #selector(selectDuration(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = duration
-            item.state = AppSettings.shared.keepAwakeDuration == duration ? .on : .off
             menu.addItem(item)
         }
         // Attaching a menu directly makes every click open it, so it's set
@@ -79,9 +83,11 @@ final class KeepAwakeStatusItemController: NSObject {
         statusItem.menu = nil
     }
 
+    @objc private func extendSession() { controller.extend() }
+
     @objc private func selectDuration(_ sender: NSMenuItem) {
         guard let duration = sender.representedObject as? KeepAwakeDuration else { return }
-        AppSettings.shared.keepAwakeDuration = duration
+        controller.begin(duration)
     }
 
     private func redraw(_ state: CupState) {
@@ -106,22 +112,16 @@ extension KeepAwakeStatusItemController: NSViewToolTipOwner {
     // already-visible tooltip string on its own — a hover held past a
     // minute-mark would otherwise show a remaining time that's stuck.
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+        if let message = controller.message { return message }
+        let title = controller.title
         guard controller.isActive else {
-            return L10n.t(
-                "Manter tela acesa — botão direito para escolher a duração",
-                "Keep the screen awake — right click to choose the duration"
-            )
+            return title + L10n.t(" — botão direito para escolher a duração", " — right click to choose duration")
         }
+        let stop = L10n.t(" — clique para desativar", " — click to stop")
         guard let remaining = controller.session?.remaining(at: Date()) else {
-            return L10n.t(
-                "Tela não vai escurecer — clique para desativar, botão direito para duração",
-                "Screen will stay on — click to turn off, right click for duration"
-            )
+            return title + L10n.t(" · sem limite", " · indefinite") + stop
         }
         let time = Formatting.duration(minutes: max(1, Int(ceil(remaining / 60))))
-        return L10n.t(
-            "Tela não vai escurecer · \(time) restantes — clique para desativar",
-            "Screen will stay on · \(time) remaining — click to turn off"
-        )
+        return title + " · " + time + L10n.t(" restantes", " remaining") + stop
     }
 }

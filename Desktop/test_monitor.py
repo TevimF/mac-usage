@@ -2,6 +2,8 @@ import os
 import tempfile
 import unittest
 from contextlib import contextmanager
+from datetime import datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -9,9 +11,26 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from main import Panel, QApplication
 from metrics import Monitor, rates
 from PySide6.QtCore import QEventLoop, QSettings, QTimer
+from session import battery_blocks, deadline
 
 
 class MetricsTests(unittest.TestCase):
+    def test_clock(self):
+        now = datetime(2026, 12, 31, 14, 30, 15)
+        self.assertEqual(deadline(now, 15, 0), datetime(2026, 12, 31, 15, 0))
+        self.assertEqual(deadline(now, 14, 30), datetime(2027, 1, 1, 14, 30))
+        self.assertEqual(deadline(now, 0, 0), datetime(2027, 1, 1))
+
+    def test_battery(self):
+        battery = SimpleNamespace(percent=20, power_plugged=True)
+        self.assertFalse(battery_blocks(20, battery))
+        self.assertFalse(battery_blocks(1, None))
+        battery.power_plugged = False
+        self.assertTrue(battery_blocks(20, battery))
+        self.assertFalse(battery_blocks(10, battery))
+        self.assertFalse(battery_blocks(0, battery))
+        self.assertTrue(battery_blocks(1, battery))
+
     def test_rates(self):
         self.assertIsNone(rates(None, (1, 2), 1))
         self.assertIsNone(rates((1, 2), None, 1))
@@ -108,6 +127,27 @@ class PanelTests(unittest.TestCase):
             with patch.object(panel.expiry, "remainingTime", return_value=1000):
                 panel.update_cup()
                 self.assertEqual(panel.cup.liquid_height, 3)
+            end = panel.end
+            panel.extra.click()
+            self.assertEqual(panel.total_ms, 1800000)
+            self.assertEqual(panel.end.timestamp() - end.timestamp(), 900)
+            with patch("main.keep.running", wraps=presenting) as running:
+                panel.computer.setChecked(True)
+                running.assert_called_once()
+                self.assertEqual(panel.end.timestamp() - end.timestamp(), 900)
+                panel.computer.setChecked(False)
+            target = datetime.now() + timedelta(hours=1)
+            panel.start_until(target)
+            self.assertEqual(panel.end, target)
+            self.assertEqual(panel.awake.currentIndex(), 7)
+            panel.battery = SimpleNamespace(percent=20, power_plugged=False)
+            panel.protection.setCurrentIndex(3)
+            self.assertFalse(active)
+            self.assertFalse(panel.expiry.isActive())
+            self.assertEqual(panel.awake.currentIndex(), 0)
+            panel.awake.setCurrentIndex(1)
+            self.assertFalse(active)
+            panel.protection.setCurrentIndex(0)
             panel.awake.setCurrentIndex(6)
             self.assertEqual(panel.cup.fraction, 1)
             self.assertFalse(panel.countdown.isActive())

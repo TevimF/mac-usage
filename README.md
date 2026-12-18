@@ -2,11 +2,20 @@
 
 Monitor de CPU, RAM, swap, disco, rede, bateria e processos para macOS, Windows e Linux. A versão nativa do Mac mantém o nome **Mac usage**.
 
-## Manter a tela ativa
+## Manter o computador ativo
 
 A xícara começa cheia e esvazia conforme o tempo passa. Sem limite de tempo, fica cheia até você desligar. No Mac, a barra mostra o progresso em etapas. O vapor fixo identifica o modo sem limite. A faixa mínima de café indica que a sessão ainda está ativa. Para ver o tempo exato e a hora de término, abra o painel.
 
 ![Sessão de quatro horas com a xícara perdendo um quarto do café por hora](Docs/coffee-progress.png)
+
+| O que fazer | Como usar |
+| --- | --- |
+| Prorrogar uma reunião | Clique em **+15 min** durante uma sessão com prazo. Cada clique acrescenta 15 minutos sem alterar o padrão. |
+| Encerrar em um horário | No Mac, abra **Iniciar** ou **Alterar** e escolha **Até um horário…**. No Windows e Linux, clique em **Até…**. Confira se aparece “amanhã” antes de confirmar. |
+| Deixar um download rodando com a tela apagada | Ative **Permitir apagar a tela**. O computador continua ativo e a tela pode apagar por inatividade. |
+| Economizar bateria | Em **Proteção da bateria**, escolha **Fora da tomada** ou um limite de 10%, 20% ou 30%. A sessão termina ao atingir a condição e não reinicia sozinha. |
+
+No Mac, clique no ícone de controles ao lado do interruptor para ajustar a tela e a bateria. No Windows e Linux, use os controles abaixo da xícara. A proteção vem desligada, aparece apenas quando o sistema informa a carga e só atua fora da tomada. A verificação acompanha as leituras do monitor, normalmente a cada 1 a 5 segundos.
 
 [Ideias de recursos por prioridade](Docs/recursos.md)
 
@@ -85,9 +94,9 @@ O script compila em modo Release, monta o aplicativo e assina o pacote localment
 | Acompanhar a sessão | Passe o ponteiro sobre a xícara ou abra o painel para ver o tempo restante. |
 | Escolher o que aparece na barra | Abra **Ajustes** e selecione uma ou duas métricas, a ordem, as cores e o estilo do ícone. |
 
-A duração inicial é de 30 minutos. Se você mudar a duração durante uma sessão, o app conta a partir do momento em que a sessão começou. Por exemplo, trocar de 30 minutos para 1 hora após 20 minutos deixa 40 minutos restantes. Se o novo prazo já passou, a sessão termina. Ao sair do app, a tela volta a seguir os ajustes de energia do macOS.
+O clique simples na xícara usa a duração definida em **Ajustes → Geral** (inicialmente 30 minutos). Escolher uma duração no painel ou no menu da xícara inicia a contagem imediatamente, a partir daquele momento. Isso vale só para essa sessão. Ao sair do app, o Mac volta a seguir os ajustes de energia do sistema.
 
-### Como ler o painel
+## Como ler o painel
 
 <p align="center">
   <picture>

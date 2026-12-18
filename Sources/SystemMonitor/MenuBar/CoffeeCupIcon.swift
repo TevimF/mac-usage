@@ -7,7 +7,7 @@ struct CupState: Equatable {
     let indefinite: Bool
 
     init(_ session: AwakeSession?, at date: Date) {
-        indefinite = session?.duration == .indefinite
+        indefinite = session != nil && session?.end == nil
         let remaining = session?.fraction(at: date) ?? 0
         fraction = remaining > 0 ? max(0.4, (remaining * 10).rounded() / 10) : 0
     }

@@ -147,6 +147,7 @@ final class SystemMetricsEngine: ObservableObject {
         next.thermalState = thermal.state
         next.cpuTemperatureCelsius = thermal.celsius
 
+        next.onBattery = battery.onBattery
         next.batteryPercent = battery.percent
         next.batteryTimeRemainingMinutes = battery.minutesRemaining
         next.isCharging = battery.isCharging
