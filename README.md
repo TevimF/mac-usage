@@ -1,148 +1,75 @@
-# ⚡ Mac usage
+# Mac usage
 
-<p align="center">
-  <strong>Monitor de recursos nativo e ultraleve para a barra de menu do macOS.</strong><br>
-  <em>Swift puro, AppKit + SwiftUI — sem Electron.</em>
-</p>
+Confira o que está consumindo CPU e memória e mantenha a tela acesa durante uma apresentação. Tudo na barra de menus do Mac.
 
-<p align="center">
-  <img src="https://img.shields.io/badge/macOS-14.0%2B-blue?logo=apple&style=flat-square" alt="macOS 14+">
-  <img src="https://img.shields.io/badge/Swift-5.9-orange?logo=swift&style=flat-square" alt="Swift 5.9">
-  <img src="https://img.shields.io/badge/Idiomas-PT--BR%20%7C%20EN-informational?style=flat-square" alt="Bilingual">
-  <img src="https://img.shields.io/badge/License-GPLv3-lightgrey?style=flat-square" alt="GPLv3">
-</p>
+**macOS 14 ou posterior** · Swift, AppKit e SwiftUI · Português e inglês · [GPLv3](LICENSE)
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="Docs/panel-dark.png">
-    <img src="Docs/panel-light.png" width="320" alt="Painel do Mac usage mostrando CPU, memória, disco, rede, swap, térmico, bateria e maiores consumos">
+    <img src="Docs/panel-light.png" width="320" alt="Painel com gráfico de CPU, memória, disco, rede e processos que mais consomem recursos">
   </picture>
+  <br>
+  <sub>Painel do app com dados de exemplo.</sub>
 </p>
 
-<p align="center">
-  <sub>O painel completo, aberto com um clique na barra de menu. <em>Valores de exemplo.</em></sub>
-</p>
+## Instalação
 
----
-
-## Visão geral
-
-CPU, memória, swap, disco, rede, estado térmico e bateria, direto na barra de menu, lendo APIs nativas do kernel (`Mach`, `libproc`, `IOKit`) — sem subprocessos, sem Electron, poucos MB de RAM. Sampling cai para 5s quando o painel está fechado.
-
-Também substitui o Caffeine/Amphetamine: um ícone de xícara na barra impede a tela de apagar, com duração configurável.
-
----
-
-## Recursos
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="Docs/menu-bar-dark.png">
-    <img src="Docs/menu-bar-light.png" width="460" alt="Variações do item na barra de menu: numérico, sparkline, cápsula, duas métricas, rede, modos de cor e estado crítico">
-  </picture>
-</p>
-
-<p align="center">
-  <sub>Cada linha é a imagem que o app realmente desenha na barra — gerada pelo próprio código de renderização.</sub>
-</p>
-
-- **Barra de menu**: 1–2 métricas por vez, três estilos de ícone (numérico, sparkline, cápsula de vidro), cor neutra / por métrica / por valor. Tooltip com detalhes ao passar o mouse.
-- **Painel** (clique no ícone): gráfico de CPU, memória (ativa/presa/comprimida/swap), disco e sua taxa de leitura/gravação, rede, e os processos que mais consomem — ordenável por CPU ou RAM.
-- **Manter tela ativa** ☕: 15 min a 4h, ou até desativar.
-- **Alerta de sobrecarga**: CPU acima de 90% por 10s seguidos acende o estado crítico — medido em tempo, não em número de leituras, então dispara no mesmo instante com o painel aberto ou fechado.
-
----
-
-## Métricas
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="Docs/icon-family-dark.png">
-    <img src="Docs/icon-family-light.png" width="720" alt="Família de ícones: CPU, RAM, Swap, Disco, Disco E/S, Rede, Térmico e Bateria">
-  </picture>
-</p>
-
-| Métrica | O que mostra | Fonte |
-| :--- | :--- | :--- |
-| CPU | % total, Usuário/Sistema, histórico | `host_processor_info` |
-| RAM | Usada, ativa, presa, comprimida, total (GiB) | `host_statistics64` |
-| Swap | Usado / alocado no momento (não é um teto fixo) | `sysctl vm.swapusage` |
-| Disco | Espaço ocupado/livre | `getattrlist` |
-| E/S de disco | Taxa de leitura/gravação | `IOBlockStorageDriver` |
-| Rede | Download/upload | `getifaddrs` |
-| Térmico | Nominal → Crítico | `ProcessInfo.thermalState` |
-| Bateria | Carga, tempo restante | `IOPowerSources` |
-| Processos | Top CPU e RAM | `proc_pidinfo` |
-
----
-
-## Ajustes
-
-Três abas na janela de Ajustes (ícone de engrenagem no rodapé do painel):
-
-- **Geral** — duração padrão do keep-awake, idioma, iniciar com o login.
-- **Barra de menu** — reordenar métricas, quantas aparecem, cor e estilo do ícone.
-- **Painel** — ordem das seções, intervalo de amostragem (1s/2s/5s), mostrar maiores consumos.
-
----
-
-## Instalar e compilar
-
-Requer macOS 14+ e Swift 5.9+ (`swift --version`).
+Com Git e Swift 5.9 ou posterior, execute no Terminal.
 
 ```bash
-cd "Mac usage/SystemMonitor"
+git clone https://github.com/TevimF/mac-usage.git
+cd mac-usage
 ./Scripts/build_app.sh
 open "Mac usage.app"
 ```
 
-`build_app.sh` compila em Release, gera o ícone se faltar, empacota o `.app` e assina ad-hoc.
+O script compila em modo Release, monta o aplicativo e assina o pacote localmente. Procure as métricas na barra de menus. O app não aparece no Dock.
 
-Iteração rápida sem empacotar:
+## Primeiros cliques
+
+| O que você quer fazer | Como fazer |
+| --- | --- |
+| Descobrir por que o Mac ficou lento | Clique nas métricas e ordene **Maiores consumos** por CPU ou RAM. |
+| Manter a tela acesa | Clique na xícara. Clique de novo para encerrar antes do prazo. |
+| Escolher a duração | Clique com o botão direito na xícara. Escolha 15 min, 30 min, 1 h, 2 h, 4 h ou **Até desativar**. |
+| Acompanhar a sessão | Passe o ponteiro sobre a xícara ou abra o painel para ver o tempo restante. |
+| Escolher o que aparece na barra | Abra **Ajustes** e selecione uma ou duas métricas, a ordem, as cores e o estilo do ícone. |
+
+A duração inicial é de 30 minutos. Se você mudar a duração durante uma sessão, o app conta a partir do momento em que a sessão começou. Por exemplo, trocar de 30 minutos para 1 hora após 20 minutos deixa 40 minutos restantes. Se o novo prazo já passou, a sessão termina. Ao sair do app, a tela volta a seguir os ajustes de energia do macOS.
+
+## Como ler o painel
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Docs/menu-bar-dark.png">
+    <img src="Docs/menu-bar-light.png" width="460" alt="Estilos de exibição na barra de menus, com números, minigráficos e cápsulas">
+  </picture>
+</p>
+
+- **CPU e processos** — veja o histórico de uso e os maiores consumidores. Leituras de pelo menos 90% de CPU por 10 segundos ou mais ativam o alerta de sobrecarga.
+- **Memória e swap** — acompanhe a RAM em uso e o espaço de swap alocado pelo sistema. O tamanho do swap pode variar.
+- **Disco e rede** — confira o espaço livre, as taxas de leitura e gravação e o tráfego de entrada e saída.
+- **Temperatura e bateria** — o estado térmico indica a pressão térmica informada pelo macOS. Não é uma medição em graus. Em Macs com bateria, confira a carga e a autonomia estimada.
+
+## Consumo em segundo plano
+
+Com o painel aberto, o intervalo entre leituras pode ser de 1, 2 ou 5 segundos. Ao fechar o painel, o app passa a atualizar as métricas a cada 5 segundos e interrompe a coleta por processo. O monitor usa APIs do macOS, como Mach, IOKit e libproc.
+
+Manter a tela acesa pode consumir mais bateria. Se estiver longe da tomada, escolha uma duração que termine junto com a apresentação.
+
+## Desenvolvimento
+
+Para executar sem empacotar e rodar os testes, use os comandos abaixo na raiz do repositório.
 
 ```bash
 swift build && .build/debug/SystemMonitor
-```
-
-Testes:
-
-```bash
+# Depois de sair do app
 swift test
 ```
 
-As imagens deste README são desenhadas pelo código real de renderização do app (`StatusItemContentRenderer`, `PanelView`), não são montagens. Para regerá-las:
+Para gerar novamente as imagens com dados de exemplo, execute `README_ASSETS_DIR=Docs swift test --filter ReadmeAssetTests`. Esse comando grava arquivos em `Docs/`.
 
-```bash
-README_ASSETS_DIR=Docs swift test --filter ReadmeAssetTests
-```
+O código fica em [Sources/SystemMonitor](Sources/SystemMonitor). Consulte [Metrics](Sources/SystemMonitor/Metrics) para as leituras, [MenuBar](Sources/SystemMonitor/MenuBar) para os ícones e [Panel](Sources/SystemMonitor/Panel) para a interface.
 
----
-
-## Por que não tem temperatura da CPU nem uso de GPU
-
-Ler o sensor SMC direto exige um entitlement privado que a Apple não concede a terceiros — a chamada retorna `kIOReturnNotPrivileged`. Em vez de um número inventado, o app usa `ProcessInfo.thermalState` (Nominal/Razoável/Sério/Crítico), a API pública real. GPU contínua no Apple Silicon exige `root` (`powermetrics`), que o app não pede.
-
-Login automático usa `SMAppService.mainApp`, a API atual da Apple — não o *Legacy Login Items* obsoleto.
-
----
-
-## Estrutura
-
-```
-Sources/SystemMonitor/
-  App/       ponto de entrada (LSUIElement, sem Dock)
-  Metrics/   samplers + SystemMetricsEngine (timer serial)
-  MenuBar/   ícones, tooltips, renderização da barra
-  Panel/     painel SwiftUI (popover)
-  Settings/  janela de Ajustes
-  Model/     AppSettings (persistência)
-  Support/   cor, formatação, l10n, keep-awake
-Tests/       testes + geração das imagens deste README
-Docs/        imagens deste README
-```
-
----
-
-## Licença
-
-Desenvolvido por **[The Lobby](https://thelobby.com.br)** / **Estevão Fonseca**. Distribuído sob **GPLv3** — veja [LICENSE](LICENSE).
+Desenvolvido por **[The Lobby](https://thelobby.com.br)** / **Estevão Fonseca**. Distribuído sob [GPLv3](LICENSE).
